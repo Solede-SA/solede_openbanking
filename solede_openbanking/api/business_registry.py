@@ -464,14 +464,22 @@ SUFFISSO_COMMISSIONE = ":fee"
 
 
 def extract_unique_transaction_id(transaction_data):
-	"""L'identificativo della banca (`extra.id`), stabile mentre il movimento passa da in attesa a contabilizzato;
-	`transactionId` invece cambia a ogni passaggio e non serve a riconoscere i doppioni. Revolut manda il pagamento in
-	un'altra valuta e la sua commissione di cambio con lo stesso `extra.id`: la commissione (senza tipo, «Fee for …»)
-	prende il suffisso, altrimenti il secondo dei due verrebbe scartato come doppione."""
+	"""Il codice del movimento per il registro e il Bank Transaction.
+	Revolut: l'identificativo della banca (`extra.id`), stabile mentre il movimento passa da in attesa a contabilizzato
+	(`transactionId` invece cambia a ogni lettura). Revolut manda il pagamento in un'altra valuta e la sua commissione di
+	cambio con lo stesso `extra.id`: la commissione (senza tipo, «Fee for …») prende il suffisso, altrimenti il secondo
+	dei due verrebbe scartato come doppione.
+	BCC: `extra.id` è solo la posizione nel giorno (`codice_del_giorno`), quindi il codice è il `transactionId` di quella
+	lettura e serve solo a dare un nome al registro e al movimento nuovi; il movimento si riconosce dal contenuto
+	(`movimento_bcc`)."""
 	extra = transaction_data.get("extra") or {}
 	unique_id = extra.get("id")
 	if not unique_id:
 		frappe.throw(_("Movimento {0} senza identificativo della banca (extra.id).").format(transaction_data.get("transactionId")))
+	if codice_del_giorno(transaction_data):
+		if not transaction_data.get("transactionId"):
+			frappe.throw(_("Movimento BCC {0} senza codice di lettura (transactionId).").format(unique_id))
+		return transaction_data["transactionId"]
 	if not extra.get("type") and (transaction_data.get("description") or "").startswith(COMMISSIONE_REVOLUT):
 		return unique_id + SUFFISSO_COMMISSIONE
 	return unique_id
@@ -533,21 +541,20 @@ def codice_del_giorno(transaction_data):
 	return re.fullmatch(rf"{giorno}-\d+", transaction_data["extra"]["id"]) is not None
 
 
-def movimento_in_attesa(transaction_data, bank_account):
-	"""Il Bank Transaction in attesa di cui questo movimento contabilizzato è la nuova versione, o None. La BCC rimanda
-	il movimento contabilizzato con un codice nuovo (in attesa 20261120-0, poi 20261120-1): si riconosce da conto, giorno,
-	importo e descrizione. L'importazione lo passa subito a contabilizzato (`contabilizza`), così non lo prende un
-	secondo bonifico uguale. Mai con i codici veri (Revolut): unirebbe due pagamenti uguali dello stesso giorno."""
-	if transaction_data.get("status") != "posted" or not codice_del_giorno(transaction_data):
-		return None
+def movimento_bcc(transaction_data, bank_account, presi):
+	"""Il Bank Transaction già importato di un movimento BCC, o None. Il codice BCC è la posizione nel giorno e cambia
+	quando ne entra uno nuovo (il 01/12/2026 il trasferimento da Revolut ha preso il codice del bollo ed è stato
+	scartato) e quando il movimento è contabilizzato: si riconosce da conto, giorno di addebito, importo e descrizione,
+	in qualunque stato. Gli annullati non contano; `presi` sono quelli già assegnati in questa lettura, così due bonifici
+	uguali dello stesso giorno restano due. Mai con i codici veri (Revolut): unirebbe due pagamenti uguali."""
 	return frappe.db.get_value(
 		"Bank Transaction",
 		{
 			"bank_account": bank_account,
 			"api_source": "ACube",
 			"docstatus": 1,
-			"acube_status": "pending",
 			"acube_booking_date": giorno_di_addebito(transaction_data),
+			"name": ["not in", presi],
 			**importo_e_descrizione(transaction_data),
 		},
 		"name",
@@ -555,9 +562,25 @@ def movimento_in_attesa(transaction_data, bank_account):
 	)
 
 
+def gia_importato(transaction_data, bank_account, presi):
+	"""(Bank Transaction, registro) del movimento già arrivato, None per quello che manca. Revolut: il registro col suo
+	codice, il movimento legato al registro o con lo stesso codice. BCC: il movimento dal contenuto (`movimento_bcc`) e
+	il registro legato a lui, così le copie ricevute vanno nel registro giusto."""
+	if codice_del_giorno(transaction_data):
+		movimento = movimento_bcc(transaction_data, bank_account, presi)
+		registro = frappe.db.get_value("ACube Transaction Log", {"bank_transaction": movimento}) if movimento else None
+		return movimento, registro
+	unique_id = extract_unique_transaction_id(transaction_data)
+	registro = frappe.db.exists("ACube Transaction Log", {"acube_transaction_id": unique_id})
+	movimento = (registro and frappe.db.get_value("ACube Transaction Log", registro, "bank_transaction")) or frappe.db.exists(
+		"Bank Transaction", {"acube_transaction_id": unique_id}
+	)
+	return movimento, registro
+
+
 def contabilizza(bank_transaction, transaction_data, transaction_log):
-	"""La versione contabilizzata di un movimento confermato ancora in attesa (stesso identificativo per Revolut, codice
-	nuovo per la BCC): il movimento e il registro passano a contabilizzato. Se la banca lo ha contabilizzato con un
+	"""La versione contabilizzata di un movimento confermato ancora in attesa (Revolut: lo stesso codice; BCC: lo stesso
+	contenuto, `movimento_bcc`): il movimento e il registro passano a contabilizzato. Se la banca lo ha contabilizzato con un
 	altro importo o un'altra descrizione si ferma con l'errore e il movimento resta com'è: va guardato, non corretto da
 	solo."""
 	if transaction_data.get("status") != "posted":
@@ -694,7 +717,8 @@ def import_transactions(company, account_uuid=None, from_date=None, to_date=None
 					"Bank Account", {"company": company, "is_default": 1}, "name"
 				)
 
-			# Importa ogni transazione
+			# Importa ogni transazione; `presi`: i movimenti già assegnati in questa lettura (`movimento_bcc`)
+			presi = []
 			for txn in transactions:
 				log_name = None
 				try:
@@ -726,8 +750,8 @@ def import_transactions(company, account_uuid=None, from_date=None, to_date=None
 								skip_reasons["currency_mismatch"] += 1
 								continue
 
-					# 3. Controlla se esiste già un log per questo ID univoco
-					log_name = frappe.db.exists("ACube Transaction Log", {"acube_transaction_id": unique_id})
+					# 3. Il movimento già arrivato e il suo registro
+					existing_bank_txn, log_name = gia_importato(txn, bank_account, presi)
 
 					if log_name:
 						# Già nel registro: una copia nuova solo per una versione che non c'è ancora (stato, importo, codice ACube)
@@ -749,15 +773,9 @@ def import_transactions(company, account_uuid=None, from_date=None, to_date=None
 							bank_account=bank_account,
 						).name
 
-					# 4. Il Bank Transaction del movimento: già legato al registro, con lo stesso codice o, per la BCC,
-					# quello in attesa di cui questo è la versione contabilizzata
-					existing_bank_txn = (
-						frappe.db.get_value("ACube Transaction Log", log_name, "bank_transaction")
-						or frappe.db.exists("Bank Transaction", {"acube_transaction_id": unique_id})
-						or movimento_in_attesa(txn, bank_account)
-					)
-
+					# 4. Il movimento c'è già: legato al registro e, se è la versione contabilizzata, contabilizzato
 					if existing_bank_txn:
+						presi.append(existing_bank_txn)
 						print(
 							f"DEBUG - Transaction {unique_id} already exists in Bank Transaction, skipping import"
 						)
@@ -776,6 +794,7 @@ def import_transactions(company, account_uuid=None, from_date=None, to_date=None
 						transaction_data=txn,
 						transaction_log=log_name,
 					)
+					presi.append(bank_txn.name)
 
 					imported_count += 1
 					print(f"DEBUG - Imported transaction {bank_txn.name}")

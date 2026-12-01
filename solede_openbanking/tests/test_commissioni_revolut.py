@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import flt
 
 from solede_openbanking import spese_bancarie
 from solede_openbanking.api import business_registry
@@ -78,8 +79,11 @@ class TestCommissioniRevolut(IntegrationTestCase):
 	def test_chiavi(self):
 		self.assertEqual(extract_unique_transaction_id(self._movimento(PAGAMENTO)), self.id)
 		self.assertEqual(extract_unique_transaction_id(self._movimento(COMMISSIONE)), f"{self.id}:fee")
-		bcc = {"description": "Addebito Canone home banking", "extra": {"id": self.id}}
-		self.assertEqual(extract_unique_transaction_id(bcc), self.id)
+		# BCC: il codice è solo giorno e posizione, il nome è il codice di quella lettura
+		bcc = {"transactionId": "42", "description": "Addebito Canone home banking", "extra": {"id": "20261120-1", "postingDate": "2026-11-20"}}
+		self.assertEqual(extract_unique_transaction_id(bcc), "42")
+		with self.assertRaises(frappe.ValidationError):
+			extract_unique_transaction_id({**bcc, "transactionId": None})
 		with self.assertRaises(frappe.ValidationError):
 			extract_unique_transaction_id({"transactionId": "1", "extra": {}})
 		self.assertEqual(giorno_di_addebito(self._movimento(PAGAMENTO)), "2026-10-23")
@@ -98,22 +102,22 @@ class TestCommissioniRevolut(IntegrationTestCase):
 				# il giro dopo li riceve di nuovo: nessun doppione
 				self.assertEqual(len(self._importa(*(self._movimento(m) for m in ordine))), 2)
 
-	def _bcc(self, giorno, numero, stato):
+	def _bcc(self, giorno, numero, stato, importo=BONIFICO_BCC["amount"], descrizione="Bonifico a vs favore *INST 13:07 DI PROVA"):
 		movimento = copy.deepcopy(BONIFICO_BCC)
 		movimento.update({
-			"transactionId": str(uuid.uuid4()), "status": stato, "madeOn": f"{giorno}T00:00:00Z",
-			"description": f"Bonifico a vs favore *INST 13:07 DI PROVA {self.id}", "account": {"uuid": self.conto.uuid},
+			"transactionId": str(uuid.uuid4()), "status": stato, "madeOn": f"{giorno}T00:00:00Z", "amount": importo,
+			"description": f"{descrizione} {self.id}", "account": {"uuid": self.conto.uuid},
 		})
 		movimento["extra"].update({"id": f"{giorno.replace('-', '')}-{numero}", "postingDate": giorno})
 		return movimento
 
 	def _movimenti_bcc(self):
-		"""Codice e stato dei movimenti BCC del test, in ordine di arrivo."""
+		"""Importo (entrata meno uscita) e stato dei movimenti BCC del test, in ordine di arrivo."""
 		return [
-			(m.acube_transaction_id, m.acube_status)
+			(flt(m.deposit - m.withdrawal, 2), m.acube_status)
 			for m in frappe.get_all(
 				"Bank Transaction", filters={"description": ["like", f"%{self.id}"]},
-				fields=["acube_transaction_id", "acube_status"], order_by="creation",
+				fields=["deposit", "withdrawal", "acube_status"], order_by="creation",
 			)
 		]
 
@@ -122,15 +126,30 @@ class TestCommissioniRevolut(IntegrationTestCase):
 		giorno = "2031-11-20"  # ogni test un suo giorno: i codici BCC sono solo giorno e numero
 		for numero, stato in ((0, "pending"), (0, "pending"), (1, "posted"), (1, "posted")):
 			self._importa(self._bcc(giorno, numero, stato))
-		self.assertEqual(self._movimenti_bcc(), [("20311120-0", "posted")])
+		self.assertEqual(self._movimenti_bcc(), [(766.04, "posted")])
 
 	def test_bcc_due_bonifici_uguali_restano_due(self):
-		"""Due bonifici uguali in attesa hanno lo stesso codice (-0): il secondo entra quando è contabilizzato."""
+		"""Due bonifici uguali in attesa, anche con lo stesso codice (-0): entrano tutti e due e restano due."""
 		giorno = "2031-11-21"
 		self._importa(self._bcc(giorno, 0, "pending"), self._bcc(giorno, 0, "pending"))
+		self.assertEqual(self._movimenti_bcc(), [(766.04, "pending"), (766.04, "pending")])
 		for _giro in range(2):
 			self._importa(self._bcc(giorno, 1, "posted"), self._bcc(giorno, 2, "posted"))
-		self.assertEqual(self._movimenti_bcc(), [("20311121-0", "posted"), ("20311121-2", "posted")])
+		self.assertEqual(self._movimenti_bcc(), [(766.04, "posted"), (766.04, "posted")])
+
+	def test_bcc_rinumerata_nella_giornata(self):
+		"""Il 01/12/2026: il trasferimento entra primo nella giornata e la BCC rinumera gli altri. Ogni movimento resta il
+		suo, anche contabilizzato con altri numeri, e ogni registro riceve solo copie del suo movimento."""
+		giorno = "2031-12-01"
+		bollo, incasso, trasferimento = ("-9.84", "Imposta di bollo"), ("218.87", "Bonifico PORTO"), ("42373.04", "Bonifico SOLEDE")
+		self._importa(self._bcc(giorno, 0, "pending", *bollo), self._bcc(giorno, 1, "pending", *incasso))
+		self._importa(self._bcc(giorno, 0, "pending", *trasferimento), self._bcc(giorno, 1, "pending", *bollo), self._bcc(giorno, 2, "pending", *incasso))
+		self.assertEqual(self._movimenti_bcc(), [(-9.84, "pending"), (218.87, "pending"), (42373.04, "pending")])
+		self._importa(self._bcc(giorno, 1, "posted", *trasferimento), self._bcc(giorno, 2, "posted", *bollo), self._bcc(giorno, 3, "posted", *incasso))
+		self.assertEqual(self._movimenti_bcc(), [(-9.84, "posted"), (218.87, "posted"), (42373.04, "posted")])
+		for bt in frappe.get_all("Bank Transaction", filters={"description": ["like", f"%{self.id}"]}, fields=["name", "description"]):
+			registro = frappe.db.get_value("ACube Transaction Log", {"bank_transaction": bt.name})
+			self.assertEqual({m["description"] for m in business_registry.movimenti_ricevuti(registro)}, {bt.description})
 
 	def _contabilizzato(self, modello, **campi):
 		"""La versione contabilizzata di `modello`: lo stesso `extra.id`, un `transactionId` nuovo."""
