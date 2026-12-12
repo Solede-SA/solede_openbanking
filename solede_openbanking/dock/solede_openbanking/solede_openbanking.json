@@ -14,9 +14,8 @@
    "title": "OpenBanking"
   }
  ],
- "modified": "2026-10-07 11:38:47.366852",
+ "modified": "2026-12-12 13:00:00.000000",
  "modified_by": "Administrator",
- "mount_on": "erpnext",
  "name": "solede_openbanking",
  "owner": "Administrator",
  "standard": 1,

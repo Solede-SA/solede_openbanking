@@ -9,6 +9,7 @@ from frappe.tests import IntegrationTestCase
 
 from solede_openbanking import revolut_sync
 from solede_openbanking.api import revolut
+from solede_openbanking.tests.fixtures import risposta as _risposta
 
 IBAN = "IT60X0542811101000000123456"
 
@@ -21,17 +22,31 @@ def _client():
 	return client
 
 
-def _risposta(dati, stato=200):
-	return MagicMock(status_code=stato, content=b"x" if dati is not None else b"", json=MagicMock(return_value=dati))
-
-
 class TestClientPagamenti(IntegrationTestCase):
 	def test_verifica_del_nome_europea(self):
 		with patch.object(revolut.requests, "request", return_value=_risposta({"result_code": "matched"})) as chiamata:
-			self.assertEqual(_client().verifica_nome(IBAN, "GLS ENTERPRISE SRL")["result_code"], "matched")
+			self.assertEqual(_client().verifica_nome(IBAN, "GLS ENTERPRISE SRL"), {"esito": "matched", "nome_banca": ""})
 		metodo, url = chiamata.call_args.args
 		self.assertEqual((metodo, url.endswith("/account-name-validation")), ("POST", True))
 		self.assertEqual(chiamata.call_args.kwargs["json"], {"iban": IBAN, "recipient_country": "IT", "recipient_currency": "EUR", "company_name": "GLS ENTERPRISE SRL"})
+
+	def test_verifica_del_nome_simile_porta_il_nome_della_banca(self):
+		simile = {"result_code": "close_match", "individual_name": {"first_name": "Mario", "last_name": "Rossi"}}
+		with patch.object(revolut.requests, "request", return_value=_risposta(simile)):
+			self.assertEqual(_client().verifica_nome(IBAN, "Mario Rosi"), {"esito": "close_match", "nome_banca": "Mario Rossi"})
+
+	def test_pagare_e_preparare_la_bozza(self):
+		client = _client()
+		conto, dati = frappe._dict(iban="LT903250000000000001"), {"iban": IBAN, "nome": "GLS ENTERPRISE SRL", "importo": 120.5}
+		with patch.object(client, "conto_da_iban", return_value="conto-srl") as da_iban, patch.object(client, "controparte", return_value=("c1", "a1")) as controparte, \
+				patch.object(client, "crea_bozza", return_value="bozza-1") as bozza:
+			self.assertEqual(client.paga(conto, dati, "Bonifico a GLS", "Fattura 12"), {"bozza": "bozza-1"})
+		da_iban.assert_called_once_with(conto.iban)
+		controparte.assert_called_once_with(IBAN, "GLS ENTERPRISE SRL")
+		bozza.assert_called_once_with("Bonifico a GLS", "conto-srl", ("c1", "a1"), 120.5, "Fattura 12")
+		with patch.object(client, "elimina_bozza") as elimina:
+			client.annulla_pagamento({**dati, "bozza": "bozza-1"})
+		elimina.assert_called_once_with("bozza-1")
 
 	def test_controparte_gia_nota(self):
 		esistenti = [{"id": "c1", "accounts": [{"id": "a1", "iban": IBAN}]}]
@@ -52,7 +67,7 @@ class TestClientPagamenti(IntegrationTestCase):
 
 	def test_bozze_da_approvare(self):
 		with patch.object(revolut.requests, "request", return_value=_risposta({"payment_orders": [{"id": "b1", "title": "Bonifico"}]})) as chiamata:
-			self.assertEqual(_client().bozze(), [{"id": "b1", "title": "Bonifico"}])
+			self.assertEqual(_client().in_attesa(), [{"id": "b1", "titolo": "Bonifico"}])
 		self.assertEqual(chiamata.call_args.args, ("GET", "https://b2b.revolut.com/api/1.0/payment-drafts"))
 
 	def test_errore_di_revolut_si_vede(self):

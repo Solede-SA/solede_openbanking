@@ -12,9 +12,6 @@ Riferimenti documentazione Revolut:
 from __future__ import annotations
 
 import datetime as _dt
-import hashlib
-import hmac
-import secrets
 import urllib.parse as _urlparse
 from collections.abc import Iterator
 
@@ -24,18 +21,21 @@ import requests
 from frappe import _
 from frappe.utils import get_datetime
 
-from solede_openbanking.solede_openbanking.doctype.csv_bank_import.csv_bank_import import (
-	insert_bank_transaction,
+from solede_openbanking import collegamenti
+from solede_openbanking.collegamenti import (
+	CONNECTION_STATUS_CONNECTED,
+	CONNECTION_STATUS_NEEDS_REAUTH,
+	CONNECTION_STATUS_NEVER,
+	iban_pulito,
+	stato_firmato,
+	verifica_stato,
 )
 from solede_openbanking.solede_openbanking.parsers.base import movement
 from solede_openbanking.solede_openbanking.parsers.revolut_business import (
 	build_revolut_description,
 )
 
-# Stati della Revolut Connection
-CONNECTION_STATUS_NEVER = "Never Connected"
-CONNECTION_STATUS_CONNECTED = "Connected"
-CONNECTION_STATUS_NEEDS_REAUTH = "Needs Reauth"
+DOCTYPE = "Revolut Connection"
 
 REQUEST_TIMEOUT = 30
 TX_PAGE_SIZE = 1000
@@ -100,48 +100,12 @@ def _build_jwt_assertion(client_id: str, private_key_pem: str, redirect_uri: str
 
 
 # ---------------------------------------------------------------------------
-# State HMAC (CSRF protection sull'OAuth callback)
-# ---------------------------------------------------------------------------
-
-_STATE_NONCE_BYTES = 16
-
-
-def _state_secret() -> bytes:
-	secret = frappe.local.conf.get("secret_key") or frappe.local.conf.get("encryption_key")
-	if not secret:
-		frappe.throw(_("Site config senza secret_key/encryption_key — impossibile firmare lo state OAuth."))
-	return secret.encode("utf-8")
-
-
-def build_state_hmac(connection_name: str) -> str:
-	nonce = secrets.token_hex(_STATE_NONCE_BYTES)
-	mac = hmac.new(_state_secret(), f"{connection_name}|{nonce}".encode(), hashlib.sha256).hexdigest()
-	return f"{connection_name}|{nonce}|{mac}"
-
-
-def verify_state_hmac(state: str) -> str:
-	"""Restituisce il connection_name se la firma è valida, altrimenti solleva."""
-	parts = (state or "").split("|")
-	if len(parts) != 3:
-		frappe.throw(_("State OAuth malformato."))
-	connection_name, nonce, mac = parts
-	expected = hmac.new(
-		_state_secret(),
-		f"{connection_name}|{nonce}".encode(),
-		hashlib.sha256,
-	).hexdigest()
-	if not hmac.compare_digest(expected, mac):
-		frappe.throw(_("State OAuth non verificato (HMAC mismatch)."))
-	return connection_name
-
-
-# ---------------------------------------------------------------------------
 # Consent URL
 # ---------------------------------------------------------------------------
 
 def build_revolut_consent_url(connection) -> str:
 	endpoints = _endpoints(connection.environment)
-	state = build_state_hmac(connection.name)
+	state = stato_firmato(connection.name)
 	query = _urlparse.urlencode(
 		{
 			"client_id": connection.client_id,
@@ -152,6 +116,9 @@ def build_revolut_consent_url(connection) -> str:
 		}
 	)
 	return f"{endpoints['authorize']}?{query}"
+
+
+COLLEGAMENTO = collegamenti.Diretto(DOCTYPE, "Revolut", "revolut_account_id", RevolutAuthRevokedError, build_revolut_consent_url)
 
 
 # ---------------------------------------------------------------------------
@@ -166,6 +133,9 @@ class RevolutAPIClient:
 	- ottiene un access_token al primo bisogno (refresh dal refresh_token)
 	- espone iter_transactions() come generatore paginato
 	"""
+
+	MODO = "bozza"  # il bonifico nasce come bozza e parte quando la si invia dall'app Revolut
+	SITO = "https://business.revolut.com/"
 
 	def __init__(self, connection_name: str):
 		self.connection_name = connection_name
@@ -210,16 +180,9 @@ class RevolutAPIClient:
 			headers={"Content-Type": "application/x-www-form-urlencoded"},
 			timeout=REQUEST_TIMEOUT,
 		)
-		# Revoca / token rifiutato
-		if response.status_code in (400, 401):
-			try:
-				err = response.json()
-			except ValueError:
-				err = {}
-			if err.get("error") in ("invalid_grant", "invalid_client", "unauthorized_client"):
-				raise RevolutAuthRevokedError(
-					err.get("error_description") or err.get("error") or response.text
-				)
+		rifiuto = collegamenti.rifiuto_oauth(response)
+		if rifiuto:
+			raise RevolutAuthRevokedError(rifiuto)
 		response.raise_for_status()
 		return response.json()
 
@@ -283,12 +246,15 @@ class RevolutAPIClient:
 		frappe.throw(_("Nessun conto Revolut in euro di {0} ha l'IBAN {1}.").format(self.connection_name, iban))
 
 	def verifica_nome(self, iban: str, nome: str) -> dict:
-		"""Verifica europea del beneficiario: il nome corrisponde all'IBAN? `result_code` matched, close_match,
-		not_matched, cannot_be_checked, temporarily_unavailable; con close_match anche il nome vero in `company_name`."""
-		return self._api(
+		"""Verifica europea del beneficiario: il nome corrisponde all'IBAN? `esito` matched, close_match, not_matched,
+		cannot_be_checked, temporarily_unavailable; con close_match anche il nome vero in `nome_banca`."""
+		risposta = self._api(
 			"POST", "/account-name-validation",
 			json={"iban": iban, "recipient_country": iban[:2], "recipient_currency": "EUR", "company_name": nome},
 		)
+		persona = risposta.get("individual_name") or {}
+		nome_banca = risposta.get("company_name") or " ".join(filter(None, (persona.get("first_name"), persona.get("last_name"))))
+		return {"esito": risposta["result_code"], "nome_banca": nome_banca}
 
 	def controparte(self, iban: str, nome: str) -> tuple[str, str]:
 		"""(id della controparte, id del suo conto) per quell'IBAN; se Revolut non la conosce ancora la aggiunge."""
@@ -317,6 +283,21 @@ class RevolutAPIClient:
 		"""Le bozze create dall'interfaccia e non ancora inviate dall'app (id, title, scheduled_for)."""
 		return self._api_get("/payment-drafts")["payment_orders"]
 
+	# --- le stesse quattro cose di ogni collegamento che paga (solede_openbanking.diretti) ---
+
+	def paga(self, conto, dati: dict, titolo: str, riferimento: str) -> dict:
+		"""La bozza del bonifico in euro dal conto della società (`conto.iban`) al beneficiario della proposta (`dati`)."""
+		bozza = self.crea_bozza(titolo, self.conto_da_iban(conto.iban), self.controparte(dati["iban"], dati["nome"]), dati["importo"], riferimento)
+		return {"bozza": bozza}
+
+	def annulla_pagamento(self, dati: dict) -> None:
+		"""La bozza si cancella finché non è stata inviata dall'app; dopo, Revolut rifiuta e l'errore lo dice."""
+		self.elimina_bozza(dati["bozza"])
+
+	def in_attesa(self) -> list[dict]:
+		"""Le bozze che aspettano l'approvazione nell'app Revolut."""
+		return [{"id": b["id"], "titolo": b["title"]} for b in self.bozze()]
+
 	def iter_transactions(
 		self,
 		from_dt: _dt.datetime,
@@ -329,12 +310,12 @@ class RevolutAPIClient:
 		Continuiamo finché abbiamo `created_at >= from_dt`.
 		"""
 		current_to = to_dt
-		from_iso = _to_iso8601(from_dt)
+		from_iso = collegamenti.iso8601(from_dt)
 		while True:
 			page = self.get_transactions_page(
 				{
 					"from": from_iso,
-					"to": _to_iso8601(current_to),
+					"to": collegamenti.iso8601(current_to),
 					"count": TX_PAGE_SIZE,
 				}
 			)
@@ -351,16 +332,6 @@ class RevolutAPIClient:
 			if next_to <= from_dt:
 				return
 			current_to = next_to
-
-
-def iban_pulito(valore: str | None) -> str:
-	return (valore or "").replace(" ", "").upper()
-
-
-def _to_iso8601(value: _dt.datetime) -> str:
-	if value.tzinfo is None:
-		value = value.replace(tzinfo=_dt.timezone.utc)
-	return value.astimezone(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 # ---------------------------------------------------------------------------
@@ -453,15 +424,8 @@ def _build_description(tx: dict, leg: dict) -> str:
 
 @frappe.whitelist()
 def start_oauth_flow(connection: str) -> dict:
-	"""Restituisce l'URL del consent screen Revolut per il record indicato.
-
-	Chiamato dal bottone "Connetti a Revolut" lato JS.
-	"""
-	frappe.has_permission("Revolut Connection", "write", doc=connection, throw=True)
-	conn = frappe.get_doc("Revolut Connection", connection)
-	if not conn.is_active:
-		frappe.throw(_("Revolut Connection {0} non è attiva.").format(connection))
-	return {"consent_url": build_revolut_consent_url(conn)}
+	"""L'indirizzo del consenso di Revolut per il collegamento indicato (pulsante «Connetti a Revolut»)."""
+	return collegamenti.avvia_consenso(COLLEGAMENTO, connection)
 
 
 @frappe.whitelist()
@@ -473,17 +437,8 @@ def list_accounts(connection: str) -> list[dict]:
 	client.refresh_access_token()
 	accounts = client.get_accounts()
 
-	# Map Revolut UUID → Bank Account name (ERPNext) per indicare lo stato
-	uuids = [a.get("id") for a in accounts if a.get("id")]
-	mapped = {}
-	if uuids:
-		rows = frappe.get_all(
-			"Bank Account",
-			filters={"revolut_account_id": ["in", uuids]},
-			fields=["name", "revolut_account_id", "company"],
-		)
-		for r in rows:
-			mapped[r["revolut_account_id"]] = {"bank_account": r["name"], "company": r["company"]}
+	# Revolut UUID → Bank Account (ERPNext) per indicare lo stato
+	mapped = collegamenti.mappature(COLLEGAMENTO, [a["id"] for a in accounts if a.get("id")])
 
 	enriched = []
 	for a in accounts:
@@ -509,39 +464,13 @@ def list_accounts(connection: str) -> list[dict]:
 @frappe.whitelist()
 def unmap_account(bank_account: str) -> str:
 	"""Rimuove `revolut_account_id` dal Bank Account indicato."""
-	frappe.has_permission("Bank Account", "write", doc=bank_account, throw=True)
-	if not frappe.db.exists("Bank Account", bank_account):
-		frappe.throw(_("Bank Account {0} non trovato.").format(bank_account))
-	frappe.db.set_value("Bank Account", bank_account, "revolut_account_id", None)
-	frappe.db.commit()
-	return bank_account
+	return collegamenti.togli_conto(COLLEGAMENTO, bank_account)
 
 
 @frappe.whitelist()
-def map_account_to_bank_account(connection: str, revolut_account_uuid: str, bank_account: str) -> str:
+def map_account_to_bank_account(connection: str, conto: str, bank_account: str) -> str:
 	"""Setta `revolut_account_id` sul Bank Account indicato. Idempotente."""
-	frappe.has_permission("Revolut Connection", "read", doc=connection, throw=True)
-	frappe.has_permission("Bank Account", "write", doc=bank_account, throw=True)
-	if not frappe.db.exists("Revolut Connection", connection):
-		frappe.throw(_("Revolut Connection {0} non trovata.").format(connection))
-	if not frappe.db.exists("Bank Account", bank_account):
-		frappe.throw(_("Bank Account {0} non trovato.").format(bank_account))
-
-	# Sblocco eventuale assegnazione precedente dello stesso UUID a un altro Bank Account
-	other = frappe.get_all(
-		"Bank Account",
-		filters={"revolut_account_id": revolut_account_uuid, "name": ["!=", bank_account]},
-		pluck="name",
-	)
-	if other:
-		frappe.throw(
-			_("Il Revolut Account UUID {0} è già mappato al Bank Account {1}. "
-			  "Rimuovi la mappatura prima di riassegnarla.").format(revolut_account_uuid, other[0])
-		)
-
-	frappe.db.set_value("Bank Account", bank_account, "revolut_account_id", revolut_account_uuid)
-	frappe.db.commit()
-	return bank_account
+	return collegamenti.mappa_conto(COLLEGAMENTO, connection, conto, bank_account)
 
 
 @frappe.whitelist()
@@ -557,7 +486,7 @@ def callback(code: str | None = None, state: str | None = None, **kwargs) -> Non
 		frappe.throw(_("Callback senza code."))
 
 	if state:
-		connection_name = verify_state_hmac(state)
+		connection_name = verifica_stato(state)
 	else:
 		# Revolut Business (almeno in sandbox) non rispedisce lo state nel redirect.
 		# Fallback: identifichiamo l'unica Revolut Connection in attesa di consent.
@@ -580,31 +509,8 @@ def callback(code: str | None = None, state: str | None = None, **kwargs) -> Non
 
 
 def saldo(bank_account: str) -> float:
-	"""Il saldo vero del conto Revolut mappato sul Bank Account, in sola lettura (il collegamento ha il nome della banca)."""
-	conto, banca = frappe.db.get_value("Bank Account", bank_account, ["revolut_account_id", "bank"])
-	for c in RevolutAPIClient(banca).get_accounts():
-		if c["id"] == conto:
-			return float(c["balance"])
-	frappe.throw(_("Il conto Revolut {0} di {1} non c'è fra quelli del collegamento {2}.").format(conto, bank_account, banca))
-
-
-COLLEGAMENTI_PER_PAGARE = {"is_active": 1, "permessi": "READ,WRITE"}
-
-
-def pagamenti_della_societa(company: str):
-	"""Il conto Revolut da cui la società può preparare bonifici: un collegamento attivo con i permessi di scrittura e
-	il conto della società in quella banca (il collegamento ha il nome della banca). None se la società non ce l'ha."""
-	banche = frappe.get_all("Revolut Connection", filters=COLLEGAMENTI_PER_PAGARE, pluck="bank")
-	conti = banche and frappe.get_all(
-		"Bank Account",
-		filters={"company": company, "is_company_account": 1, "disabled": 0, "bank": ["in", banche], "iban": ["is", "set"]},
-		fields=["name", "bank", "iban"],
-	)
-	if not conti:
-		return None
-	if len(conti) > 1:
-		frappe.throw(_("{0} ha più conti Revolut collegati: {1}. Ne serve uno solo per i bonifici.").format(company, ", ".join(c.name for c in conti)))
-	return frappe._dict(collegamento=conti[0].bank, bank_account=conti[0].name, iban=iban_pulito(conti[0].iban))
+	"""Il saldo vero del conto Revolut mappato sul Bank Account."""
+	return collegamenti.saldo(COLLEGAMENTO, bank_account, lambda collegamento: RevolutAPIClient(collegamento).get_accounts())
 
 
 def _resolve_pending_connection() -> str:
@@ -647,9 +553,3 @@ def resolve_bank_account_from_revolut_account_id(revolut_account_id: str) -> str
 	return frappe.db.get_value(
 		"Bank Account", {"revolut_account_id": revolut_account_id, "disabled": 0}, "name"
 	)
-
-
-def create_bank_transaction(bank_account: str, company: str, normalized: dict) -> str:
-	"""Crea (e submit) una Bank Transaction. Wrapper su `insert_bank_transaction`
-	con `ignore_permissions=True` (chiamata dal cron, non da utente)."""
-	return insert_bank_transaction(bank_account, company, normalized, ignore_permissions=True)

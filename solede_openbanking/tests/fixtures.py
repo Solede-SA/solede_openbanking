@@ -1,11 +1,16 @@
-"""Dati di prova dei collegamenti bancari: conto Revolut, conto spese e impostazioni ACube della società, creati dal test
+"""Dati di prova dei collegamenti bancari: conto Revolut, conto Qonto, conto spese e impostazioni ACube della società, creati dal test
 stesso (nessun dato vero richiesto). Idempotenti: i test fanno rollback e possono richiamarle."""
+
+from unittest.mock import MagicMock
 
 import frappe
 
 COMPANY = "Solede SRL"
 BANCA = "Revolut Ltd"
 IBAN = "LT903250000000000001"
+BANCA_QONTO = "Qonto di prova"
+CONTO_QONTO = "conto-qonto-di-prova"
+IBAN_QONTO = "LT633250000000000002"
 ACUBE_UUID = "acube-conto-di-prova"
 
 
@@ -23,19 +28,46 @@ def _conto(company, nome, **filtri):
 	}).insert(ignore_permissions=True).name
 
 
-def conto_revolut(company=COMPANY):
-	"""Conto Revolut aziendale con IBAN e conto delle spese bancarie."""
-	if not frappe.db.exists("Bank", BANCA):
-		frappe.get_doc({"doctype": "Bank", "bank_name": BANCA}).insert(ignore_permissions=True)
-	account = _conto(company, "Revolut EUR di prova", account_type="Bank")
+def _conto_bancario(company, banca, nome, iban):
+	"""Conto aziendale in quella banca, con IBAN e conto delle spese bancarie."""
+	if not frappe.db.exists("Bank", banca):
+		frappe.get_doc({"doctype": "Bank", "bank_name": banca}).insert(ignore_permissions=True)
+	account = _conto(company, nome, account_type="Bank")
 	spese = _conto(company, "Spese bancarie di prova", root_type="Expense", account_type="")
 	bank_account = frappe.db.get_value("Bank Account", {"account": account})
 	if not bank_account:
 		bank_account = frappe.get_doc({
-			"doctype": "Bank Account", "account_name": "Revolut EUR di prova", "bank": BANCA, "company": company,
-			"is_company_account": 1, "account": account, "iban": IBAN,
+			"doctype": "Bank Account", "account_name": nome, "bank": banca, "company": company,
+			"is_company_account": 1, "account": account, "iban": iban,
 		}).insert(ignore_permissions=True).name
-	return frappe._dict(bank_account=bank_account, account=account, spese=spese, iban=IBAN)
+	return frappe._dict(bank_account=bank_account, account=account, spese=spese, iban=iban, bank=banca)
+
+
+def conto_revolut(company=COMPANY):
+	return _conto_bancario(company, BANCA, "Revolut EUR di prova", IBAN)
+
+
+def conto_qonto(company=COMPANY):
+	"""Conto Qonto aziendale, già mappato sul conto `CONTO_QONTO` della banca."""
+	conto = _conto_bancario(company, BANCA_QONTO, "Qonto di prova", IBAN_QONTO)
+	frappe.db.set_value("Bank Account", conto.bank_account, "qonto_account_id", CONTO_QONTO)
+	return conto
+
+
+def risposta(dati, stato=200):
+	"""Una risposta HTTP finta di una banca: `dati` None = senza contenuto."""
+	return MagicMock(status_code=stato, content=b"x" if dati is not None else b"", text=str(dati), json=MagicMock(return_value=dati))
+
+
+def collegamento_qonto(**campi):
+	"""La Qonto Connection del conto di `conto_qonto`, collegata e con una chiave d'accesso valida un'ora. Rifatta a ogni
+	chiamata: i test di una classe condividono la transazione e uno non deve vedere i cambi dell'altro."""
+	frappe.delete_doc("Qonto Connection", BANCA_QONTO, force=True, ignore_missing=True)
+	return frappe.get_doc({
+		"doctype": "Qonto Connection", "bank": BANCA_QONTO, "client_id": "applicazione", "client_secret": "segreto",
+		"redirect_uri": "https://erp.example.com/ritorno", "connection_status": "Connected", "cutover_date": "2026-12-01",
+		"refresh_token": "rinnovo-1", "access_token": "accesso-1", "access_token_scade": frappe.utils.add_to_date(None, hours=1), **campi,
+	}).insert(ignore_permissions=True)
 
 
 def acube(conto, company=COMPANY):

@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from solede_openbanking import revolut_sync, spese_bancarie
+from solede_openbanking import collegamenti, revolut_sync, spese_bancarie
 from solede_openbanking.api import revolut
 from solede_openbanking.tests.fixtures import COMPANY, conto_revolut
 
@@ -89,11 +89,11 @@ class TestMovimentiRevolut(IntegrationTestCase):
 		self.assertEqual((differenza["bank_transaction"], differenza["differences"]["state"][1]), (registrato.name, "declined"))
 		self.assertIn(registrato.payment_entries[0].payment_entry, differenza["differences"]["state"][0])
 		self.assertEqual([c.kwargs["title"] for c in errore.call_args_list], [f"Revolut ha annullato un movimento già abbinato: {registrato.name}"])
-		self.assertEqual(frappe.db.count("Comment", {"reference_doctype": "Bank Transaction", "reference_name": registrato.name, "content": ["like", f"%{revolut_sync.ANNULLATO}%"]}), 1)
+		self.assertEqual(frappe.db.count("Comment", {"reference_doctype": "Bank Transaction", "reference_name": registrato.name, "content": ["like", f"%{collegamenti.ANNULLATO.format('Revolut')}%"]}), 1)
 
 	def test_dopo_il_giro_le_regole_della_societa(self):
 		collegamento = MagicMock(cutover_date="2026-11-07", last_sync_at=None)
-		with patch.object(revolut_sync.frappe, "get_doc", return_value=collegamento), patch.object(revolut_sync, "RevolutAPIClient"), \
+		with patch.object(revolut_sync, "RevolutAPIClient", return_value=MagicMock(_connection=collegamento)), \
 				patch.object(revolut_sync, "_pull_transactions", return_value={}), patch.object(revolut_sync.spese_bancarie, "registra") as registra:
 			revolut_sync._sync_one_connection("Revolut di prova")
 		registra.assert_any_call(COMPANY)

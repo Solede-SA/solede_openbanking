@@ -10,18 +10,19 @@ app_license = "AGPLv3"
 # Apps
 # ------------------
 
-# required_apps = []
+required_apps = ["erpnext", "solede_common"]
 
-# Each item in the list will be shown as an app in the apps page
-# add_to_apps_screen = [
-# 	{
-# 		"name": "solede_openbanking",
-# 		"logo": "/assets/solede_openbanking/logo.png",
-# 		"title": "Solede Openbanking",
-# 		"route": "/solede_openbanking",
-# 		"has_permission": "solede_openbanking.api.permission.has_app_permission"
-# 	}
-# ]
+add_to_apps_screen = [
+	{
+		"name": app_name,
+		"logo": "",
+		"title": app_title,
+		"route": "/desk/openbanking",
+		"has_permission": "solede_openbanking.icona.visibile",
+		# posto nella schermata delle app (Desktop Page «Apps»): dopo il contabile (0.3), prima di ERPNext (1)
+		"sequence_id": 0.4,
+	}
+]
 
 # Includes in <head>
 # ------------------
@@ -50,6 +51,7 @@ doctype_js = {
 	"Supplier": "public/js/supplier.js",
 	"Purchase Invoice": "public/js/purchase_invoice.js",
 	"Revolut Connection": "public/js/revolut_connection.js",
+	"Qonto Connection": "public/js/qonto_connection.js",
 }
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
@@ -159,7 +161,10 @@ scheduler_events = {
 	"hourly": [
 		"solede_openbanking.api.scheduled_tasks.sync_all_openbanking_data",
 		"solede_openbanking.revolut_sync.sync_revolut_transactions",
-	]
+		"solede_openbanking.qonto_sync.sync_qonto_transactions",
+	],
+	# La chiave d'accesso di Qonto dura un'ora e la sua chiave di rinnovo è monouso: si rinnova solo qui
+	"cron": {"*/20 * * * *": ["solede_openbanking.qonto_sync.rinnova_accessi"]},
 }
 
 doc_events = {"Payment Entry": {"before_save": "solede_openbanking.payment_entry.azzera_data_di_liquidazione_su_rettifica"}}
@@ -267,6 +272,7 @@ fixtures = [
 					"Bank Transaction-revolut_balance_after",
 					"Bank Transaction-revolut_in_sospeso",
 					"Bank Account-revolut_account_id",
+					"Bank Account-qonto_account_id",
 				],
 			]
 		],

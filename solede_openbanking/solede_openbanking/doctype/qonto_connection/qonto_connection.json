@@ -1,0 +1,249 @@
+{
+ "actions": [],
+ "autoname": "field:bank",
+ "creation": "2026-12-12 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "main_tab",
+  "bank",
+  "is_active",
+  "column_break_main",
+  "environment",
+  "connection_status",
+  "permessi",
+  "credentials_section",
+  "client_id",
+  "client_secret",
+  "staging_token",
+  "column_break_creds",
+  "redirect_uri",
+  "refresh_token",
+  "access_token",
+  "access_token_scade",
+  "sync_section",
+  "importa_movimenti",
+  "cutover_date",
+  "column_break_sync",
+  "last_sync_at",
+  "auth_error_section",
+  "last_auth_error",
+  "reauth_notified_at",
+  "accounts_tab",
+  "accounts_html"
+ ],
+ "fields": [
+  {
+   "fieldname": "main_tab",
+   "fieldtype": "Tab Break",
+   "label": "Configurazione"
+  },
+  {
+   "fieldname": "bank",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Banca",
+   "options": "Bank",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "default": "1",
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Attivo"
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Production",
+   "description": "Production è il conto vero; Sandbox è l'ambiente di prova di Qonto e chiede anche la sua chiave.",
+   "fieldname": "environment",
+   "fieldtype": "Select",
+   "in_standard_filter": 1,
+   "label": "Ambiente",
+   "options": "Production\nSandbox",
+   "reqd": 1
+  },
+  {
+   "default": "Never Connected",
+   "fieldname": "connection_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Stato del collegamento",
+   "options": "Never Connected\nConnected\nNeeds Reauth",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "default": "READ",
+   "description": "READ: solo letture (conti, saldi, movimenti). READ,WRITE: anche i bonifici, che partono solo dopo la conferma sul telefono nell'app Qonto. Cambiando i permessi va rifatto il collegamento.",
+   "fieldname": "permessi",
+   "fieldtype": "Select",
+   "label": "Permessi",
+   "options": "READ\nREAD,WRITE",
+   "reqd": 1
+  },
+  {
+   "fieldname": "credentials_section",
+   "fieldtype": "Section Break",
+   "label": "Credenziali"
+  },
+  {
+   "description": "Identificativo dell'applicazione creata nel portale sviluppatori di Qonto (developers.qonto.com).",
+   "fieldname": "client_id",
+   "fieldtype": "Data",
+   "label": "Identificativo dell'applicazione",
+   "reqd": 1
+  },
+  {
+   "description": "Segreto dell'applicazione, dal portale sviluppatori di Qonto. Cifrato.",
+   "fieldname": "client_secret",
+   "fieldtype": "Password",
+   "label": "Segreto dell'applicazione",
+   "length": 4096,
+   "reqd": 1
+  },
+  {
+   "depends_on": "eval:doc.environment == \"Sandbox\"",
+   "description": "Chiave dell'ambiente di prova, dalla scheda dell'applicazione nel portale sviluppatori: va su ogni chiamata di prova. Cifrata.",
+   "fieldname": "staging_token",
+   "fieldtype": "Password",
+   "label": "Chiave dell'ambiente di prova",
+   "length": 4096,
+   "mandatory_depends_on": "eval:doc.environment == \"Sandbox\""
+  },
+  {
+   "fieldname": "column_break_creds",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Indirizzo pubblico di ritorno dopo il consenso. Deve coincidere con quello scritto nell'applicazione sul portale di Qonto. Es.: https://erp.solede.com/api/method/solede_openbanking.api.qonto.callback",
+   "fieldname": "redirect_uri",
+   "fieldtype": "Data",
+   "label": "Indirizzo di ritorno",
+   "reqd": 1
+  },
+  {
+   "description": "Scritta dopo il consenso e a ogni rinnovo: Qonto ne dà una nuova ogni volta. Cifrata.",
+   "fieldname": "refresh_token",
+   "fieldtype": "Password",
+   "label": "Chiave di rinnovo",
+   "length": 4096,
+   "read_only": 1
+  },
+  {
+   "description": "Dura un'ora; la rinnova il giro ogni 20 minuti o «Rinnova l'accesso». Cifrata.",
+   "fieldname": "access_token",
+   "fieldtype": "Password",
+   "label": "Chiave d'accesso",
+   "length": 4096,
+   "read_only": 1
+  },
+  {
+   "fieldname": "access_token_scade",
+   "fieldtype": "Datetime",
+   "label": "La chiave d'accesso scade il",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sync_section",
+   "fieldtype": "Section Break",
+   "label": "Movimenti"
+  },
+  {
+   "default": "1",
+   "description": "Spento: il collegamento serve solo ai bonifici e i movimenti arrivano da un'altra fonte.",
+   "fieldname": "importa_movimenti",
+   "fieldtype": "Check",
+   "label": "Importa i movimenti"
+  },
+  {
+   "description": "Data dalla quale entrano i movimenti. Quelli completati prima non si importano mai.",
+   "fieldname": "cutover_date",
+   "fieldtype": "Date",
+   "label": "Data di partenza",
+   "mandatory_depends_on": "eval:doc.importa_movimenti"
+  },
+  {
+   "fieldname": "column_break_sync",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Momento dell'ultimo giro. Svuotato a mano, il prossimo giro riparte dalla data di partenza.",
+   "fieldname": "last_sync_at",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Ultimo giro"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "auth_error_section",
+   "fieldtype": "Section Break",
+   "label": "Errori di autorizzazione"
+  },
+  {
+   "fieldname": "last_auth_error",
+   "fieldtype": "Small Text",
+   "label": "Ultimo errore di autorizzazione",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reauth_notified_at",
+   "fieldtype": "Datetime",
+   "label": "Avviso mandato il",
+   "read_only": 1
+  },
+  {
+   "fieldname": "accounts_tab",
+   "fieldtype": "Tab Break",
+   "label": "Conti Qonto"
+  },
+  {
+   "fieldname": "accounts_html",
+   "fieldtype": "HTML",
+   "label": "Conti Qonto"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-12 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Solede Openbanking",
+ "name": "Qonto Connection",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

@@ -10,7 +10,8 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from solede_openbanking.api.revolut import normalize_revolut_api_tx
-from solede_openbanking.revolut_sync import _backfill_updates, _differences
+from solede_openbanking.collegamenti import differenze as _differences
+from solede_openbanking.revolut_sync import _backfill_updates
 
 CHF_ACCOUNT = "aadeef7a-chf"
 EUR_ACCOUNT = "dc4fd92c-eur"
