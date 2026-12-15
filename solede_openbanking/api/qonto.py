@@ -304,8 +304,9 @@ class QontoAPIClient:
 
 	def _aspetta_conferma(self, sessione: str) -> None:
 		"""Guarda la sessione di conferma finché Lorenzo approva sul telefono; rifiuto o tempo scaduto sono errori."""
+		sessioni = "mocked_sca_sessions" if _di_prova(self._connection) else "sca_sessions"
 		for _volta in range(ATTESA_CONFERMA // PASSO_CONFERMA):
-			esito = self._api("GET", f"/v2/sca_sessions/{sessione}")["result"]
+			esito = self._api("GET", f"/v2/{sessioni}/{sessione}")["result"]
 			if esito == "allow":
 				return
 			if esito == "deny":

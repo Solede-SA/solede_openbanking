@@ -98,6 +98,7 @@ class TestBonificiQonto(IntegrationTestCase):
 		frappe.utils.password.set_encrypted_password("Qonto Connection", self.collegamento.name, "chiave-di-prova", "staging_token")
 		self._paga(VERIFICA, CHIEDE_CONFERMA, {"result": "allow"}, PARTITO)
 		self.assertEqual(self._bonifici()[0].kwargs["headers"]["X-Qonto-2fa-Preference"], "mock")
+		self.assertEqual(self.chiamate[2].args, ("GET", "https://thirdparty-sandbox.staging.qonto.co/v2/mocked_sca_sessions/sessione-1"))
 
 	def test_annullare_un_bonifico(self):
 		with patch.object(qonto.requests, "request", return_value=_risposta(None, 204)) as chiamata:

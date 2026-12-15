@@ -61,8 +61,10 @@ def risposta(dati, stato=200):
 
 def collegamento_qonto(**campi):
 	"""La Qonto Connection del conto di `conto_qonto`, collegata e con una chiave d'accesso valida un'ora. Rifatta a ogni
-	chiamata: i test di una classe condividono la transazione e uno non deve vedere i cambi dell'altro."""
+	chiamata: i test di una classe condividono la transazione e uno non deve vedere i cambi dell'altro. È la sola attiva:
+	un collegamento vero presente sul sito non deve entrare nei test."""
 	frappe.delete_doc("Qonto Connection", BANCA_QONTO, force=True, ignore_missing=True)
+	frappe.db.set_value("Qonto Connection", {"is_active": 1}, "is_active", 0)
 	return frappe.get_doc({
 		"doctype": "Qonto Connection", "bank": BANCA_QONTO, "client_id": "applicazione", "client_secret": "segreto",
 		"redirect_uri": "https://erp.example.com/ritorno", "connection_status": "Connected", "cutover_date": "2026-12-01",
