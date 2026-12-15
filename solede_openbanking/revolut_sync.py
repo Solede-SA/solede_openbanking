@@ -76,7 +76,7 @@ def _pull_transactions(client: RevolutAPIClient, from_dt, to_dt) -> dict:
 				continue
 			bank_account, company = mapping
 
-			existing = collegamenti.gia_importato(normalized, bank_account, "revolut_in_sospeso", *BACKFILL_FIELDS)
+			existing = collegamenti.gia_importato(normalized, bank_account, *BACKFILL_FIELDS)
 			if not existing:
 				nuovo = insert_bank_transaction(bank_account, company, normalized, ignore_permissions=True)
 				if conto_commissioni and normalized.get("included_fee"):
@@ -84,23 +84,10 @@ def _pull_transactions(client: RevolutAPIClient, from_dt, to_dt) -> dict:
 				created += 1
 				continue
 
-			completato = existing.revolut_in_sospeso and not normalized["revolut_in_sospeso"]
-			if completato:
-				# Il giorno diventa quello di completamento, come per i movimenti arrivati già completati: non è una differenza
-				existing.date = normalized["date"]
-
-			differences = collegamenti.differenze(existing, normalized)
-			if differences:
-				mismatches.append({"bank_transaction": existing.name, "differences": differences})
-
-			updates = _backfill_updates(existing, normalized)
-			if completato:
-				updates.update(revolut_in_sospeso=0, date=existing.date)
-			if updates:
-				frappe.db.set_value("Bank Transaction", existing.name, updates, update_modified=False)
-				updated += 1
-			else:
-				skipped += 1
+			cambiato, differenze = collegamenti.aggiorna_importato(COLLEGAMENTO, existing, normalized, _backfill_updates(existing, normalized))
+			mismatches += differenze
+			updated += cambiato
+			skipped += not cambiato
 
 	return {
 		"created": created,

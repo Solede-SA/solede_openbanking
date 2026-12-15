@@ -72,6 +72,22 @@ class TestMovimentiRevolut(IntegrationTestCase):
 		# il giorno diventa quello di completamento, con il saldo di Revolut
 		self.assertEqual((bt.revolut_in_sospeso, str(bt.date), str(bt.revolut_completed_at), bt.revolut_balance_after), (0, "2026-11-14", "2026-11-14 09:00:00", 1000))
 
+	def test_importo_cambiato_al_completamento(self):
+		libero, abbinato = self._in_sospeso(2.03), self._in_sospeso(5.0)
+		self._giro(libero, abbinato)
+		spese_bancarie._registra(self._bt(abbinato), frappe._dict(classify_as="Bank Entry", account=self.conto.spese))
+
+		def completato(movimento, importo):
+			return {**movimento, "state": "completed", "completed_at": "2026-11-14T09:00:00Z", "legs": [{**movimento["legs"][0], "amount": -importo}]}
+
+		with patch.object(frappe, "log_error") as errore:
+			esito = self._giro(completato(libero, 2.1), completato(abbinato, 5.2))
+		self.assertEqual((self._bt(libero).withdrawal, self._bt(libero).unallocated_amount), (2.1, 2.1))
+		fermo = self._bt(abbinato)
+		self.assertEqual((fermo.withdrawal, fermo.revolut_in_sospeso, fermo.status), (5.0, 0, "Reconciled"))  # abbinato: non si tocca
+		self.assertEqual(esito["mismatches"], [{"bank_transaction": fermo.name, "differences": {"withdrawal": (5.0, 5.2)}}])
+		self.assertEqual([c.kwargs["title"] for c in errore.call_args_list], [f"Revolut ha cambiato un movimento già abbinato: {fermo.name}"])
+
 	def test_annullato_da_revolut(self):
 		libero, abbinato = self._in_sospeso(2.03), self._in_sospeso(5.0)
 		self._giro(libero, abbinato)

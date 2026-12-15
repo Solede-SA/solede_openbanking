@@ -1,7 +1,8 @@
 # Copyright (c) 2026, Solede SA and contributors
 # For license information, please see license.txt
 """Movimenti dal collegamento diretto a Qonto: giro orario, «Sync Now», recupero da una data; e il giro che tiene
-valida la chiave d'accesso. Entrano solo i movimenti regolati: il saldo di Qonto non conta quelli in sospeso."""
+valida la chiave d'accesso. I movimenti in sospeso entrano subito, perché il saldo disponibile di Qonto li conta già: il
+giro li completa quando Qonto li regola, o li annulla."""
 
 from __future__ import annotations
 
@@ -10,10 +11,10 @@ from frappe.utils import add_to_date, getdate, now_datetime
 
 from solede_openbanking import collegamenti
 from solede_openbanking.api.qonto import (
+	ANNULLATI,
 	COLLEGAMENTO,
 	DOCTYPE,
 	RINNOVA_ENTRO_MINUTI,
-	STORNATO,
 	QontoAPIClient,
 	normalize_qonto_tx,
 	rinnova_accesso,
@@ -64,12 +65,12 @@ def _pull_transactions(client: QontoAPIClient, from_dt) -> dict:
 	connessione = client._connection
 	partenza = collegamenti.importa_dal(connessione)
 
-	created = skipped = 0
+	created = skipped = updated = 0
 	mismatches = []
 	for conto in collegamenti.conti_mappati(COLLEGAMENTO, bank=connessione.bank):
 		for tx in client.iter_movimenti(conto.conto, from_dt):
-			if tx["status"] == STORNATO:
-				mismatches += collegamenti.annulla_movimento(COLLEGAMENTO, tx["id"], STORNATO)
+			if tx["status"] in ANNULLATI:
+				mismatches += collegamenti.annulla_movimento(COLLEGAMENTO, tx["id"], tx["status"])
 				continue
 			normalized = normalize_qonto_tx(tx)
 			if getdate(normalized["date"]) < partenza:
@@ -80,13 +81,13 @@ def _pull_transactions(client: QontoAPIClient, from_dt) -> dict:
 				insert_bank_transaction(conto.name, conto.company, normalized, ignore_permissions=True)
 				created += 1
 				continue
-			differences = collegamenti.differenze(existing, normalized)
-			if differences:
-				mismatches.append({"bank_transaction": existing.name, "differences": differences})
-			skipped += 1
+			cambiato, differenze = collegamenti.aggiorna_importato(COLLEGAMENTO, existing, normalized)
+			mismatches += differenze
+			updated += cambiato
+			skipped += not cambiato
 
-	# Stesse voci dell'esito di Revolut, per la finestra comune del Desk: qui niente si aggiorna e niente resta non mappato
-	return {"created": created, "skipped": skipped, "updated": 0, "unmapped": 0, "mismatches": mismatches}
+	# Stesse voci dell'esito di Revolut, per la finestra comune del Desk: qui niente resta non mappato
+	return {"created": created, "skipped": skipped, "updated": updated, "unmapped": 0, "mismatches": mismatches}
 
 
 @frappe.whitelist()

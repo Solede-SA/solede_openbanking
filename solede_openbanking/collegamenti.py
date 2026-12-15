@@ -236,13 +236,14 @@ def togli_conto(diretto: Diretto, bank_account: str) -> str:
 	return bank_account
 
 
-def saldo(diretto: Diretto, bank_account: str, conti) -> float:
-	"""Il saldo vero del conto della banca mappato sul Bank Account, in sola lettura. `conti(collegamento)` dà i conti
-	della banca coi saldi (il collegamento ha il nome della banca del Bank Account)."""
+def saldo(diretto: Diretto, bank_account: str, conti, campo: str = "balance") -> float:
+	"""Il saldo vero del conto della banca mappato sul Bank Account, in sola lettura: quello che conta già i movimenti in
+	sospeso, che la banca tiene in `campo`. `conti(collegamento)` dà i conti della banca coi saldi (il collegamento ha il
+	nome della banca del Bank Account)."""
 	conto, banca = frappe.db.get_value("Bank Account", bank_account, [diretto.campo, "bank"])
 	for c in conti(banca):
 		if c["id"] == conto:
-			return float(c["balance"])
+			return float(c[campo])
 	frappe.throw(_("Il conto {0} {1} di {2} non c'è fra quelli del collegamento {3}.").format(diretto.banca, conto, bank_account, banca))
 
 
@@ -318,9 +319,44 @@ def gia_importato(normalized: dict, bank_account: str, *campi):
 	return frappe.db.get_value(
 		"Bank Transaction",
 		{"transaction_id": normalized["transaction_id"], "bank_account": bank_account},
-		["name", *campi, *COMPARED_FIELDS],
+		["name", "revolut_in_sospeso", *campi, *COMPARED_FIELDS],
 		as_dict=True,
 	)
+
+
+def aggiorna_importato(diretto: Diretto, existing, normalized: dict, altri: dict | None = None) -> tuple[bool, list[dict]]:
+	"""Un movimento già entrato (`existing`, da `gia_importato`) che la banca rimanda: se era in sospeso la segue, più i
+	campi `altri` di quella banca. Torna se è cambiato qualcosa e le differenze rimaste, per l'esito del giro."""
+	updates = {**(altri or {}), **_segui_sospeso(diretto, existing, normalized)}
+	if updates:
+		frappe.db.set_value("Bank Transaction", existing.name, updates, update_modified=False)
+	differences = differenze(existing, normalized)
+	return bool(updates), [{"bank_transaction": existing.name, "differences": differences}] if differences else []
+
+
+def _segui_sospeso(diretto: Diretto, existing, normalized: dict) -> dict:
+	"""I campi da aggiornare su un movimento entrato in sospeso, scritti anche su `existing` perché non sono differenze.
+	Quando la banca lo completa il segno se ne va e il giorno diventa quello di completamento, come per i movimenti
+	arrivati già completati. L'importo può cambiare (un pagamento in valuta): segue la banca finché il movimento non è
+	abbinato; se lo è già non si tocca e, al completamento, lo dice un avviso."""
+	if not existing.revolut_in_sospeso:
+		return {}
+	completato = not normalized["revolut_in_sospeso"]
+	updates = {"revolut_in_sospeso": 0, "date": normalized["date"]} if completato else {}
+	importi = {campo: valori for campo, valori in differenze(existing, normalized).items() if campo != "date"}
+	if importi:
+		bt = frappe.get_doc("Bank Transaction", existing.name)
+		if not bt.payment_entries:
+			updates.update({campo: banca for campo, (_nostro, banca) in importi.items()})
+			updates["unallocated_amount"] = abs(normalized["withdrawal"] - normalized["deposit"])
+		elif completato:
+			dettaglio = "; ".join(f"{_(bt.meta.get_label(campo))}: {nostro} -> {banca}" for campo, (nostro, banca) in importi.items())
+			_avvisa_gia_abbinato(
+				bt, f"{diretto.banca} ha cambiato questo movimento", dettaglio, "corretta",
+				f"{diretto.banca} ha cambiato un movimento già abbinato: {bt.name}",
+			)
+	existing.update(updates)
+	return updates
 
 
 def differenze(existing, normalized: dict) -> dict:
@@ -341,21 +377,29 @@ def _comparable(field: str, value):
 def annulla_movimento(diretto: Diretto, transaction_id: str, stato: str, prima: str = "abbinato a {0}", **filtri) -> list[dict]:
 	"""Un movimento già entrato che la banca ha annullato (`stato` è il suo, per esempio declined o reversed): non è
 	avvenuto. Se non è abbinato a nulla si annulla anche qui. Se è già abbinato non si disfa niente: va fra le differenze
-	dell'esito (`prima` dice com'era) e, una volta sola (il giro lo rilegge per giorni), in un commento sul movimento e
-	nell'Error Log, perché la registrazione va disfatta a mano. `filtri` restringe i movimenti che la banca può annullare."""
+	dell'esito (`prima` dice com'era) e parte l'avviso, perché la registrazione va disfatta a mano. `filtri` restringe i
+	movimenti che la banca può annullare."""
 	banca = diretto.banca
-	annullato = ANNULLATO.format(banca)
 	esito = []
 	for name in frappe.get_all("Bank Transaction", filters={"transaction_id": transaction_id, "docstatus": 1, **filtri}, pluck="name"):
 		bt = frappe.get_doc("Bank Transaction", name)
 		if not bt.payment_entries:
 			bt.cancel()
 			continue
-		abbinato = ", ".join(p.payment_entry for p in bt.payment_entries)
-		esito.append({"bank_transaction": name, "differences": {"state": (prima.format(abbinato), stato)}})
-		gia_detto = {"reference_doctype": "Bank Transaction", "reference_name": name, "content": ["like", f"%{annullato}%"]}
-		if not frappe.db.exists("Comment", gia_detto):
-			testo = f"{annullato} ({stato}), ma è già abbinato a {abbinato}: la registrazione va disfatta a mano."
-			bt.add_comment("Comment", testo)
-			frappe.log_error(title=f"{banca} ha annullato un movimento già abbinato: {name}", message=testo)
+		esito.append({"bank_transaction": name, "differences": {"state": (prima.format(_abbinato(bt)), stato)}})
+		_avvisa_gia_abbinato(bt, ANNULLATO.format(banca), stato, "disfatta", f"{banca} ha annullato un movimento già abbinato: {name}")
 	return esito
+
+
+def _abbinato(bt) -> str:
+	return ", ".join(p.payment_entry for p in bt.payment_entries)
+
+
+def _avvisa_gia_abbinato(bt, fatto: str, dettaglio: str, da_fare: str, titolo: str) -> None:
+	"""La banca ha cambiato un movimento già abbinato: qui non si disfa niente, la registrazione la sistema una persona.
+	Lo dicono un commento sul movimento e l'Error Log, una volta sola per `fatto`: il giro lo rilegge per giorni."""
+	if frappe.db.exists("Comment", {"reference_doctype": "Bank Transaction", "reference_name": bt.name, "content": ["like", f"%{fatto}%"]}):
+		return
+	testo = f"{fatto} ({dettaglio}), ma è già abbinato a {_abbinato(bt)}: la registrazione va {da_fare} a mano."
+	bt.add_comment("Comment", testo)
+	frappe.log_error(title=titolo, message=testo)

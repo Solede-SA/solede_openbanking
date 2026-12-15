@@ -50,8 +50,10 @@ PERMESSI = {"READ": "offline_access organization.read", "READ,WRITE": "offline_a
 # La chiave d'accesso dura un'ora: si rinnova quando le resta meno di questo
 RINNOVA_ENTRO_MINUTI = 40
 
-# Movimenti letti: solo quelli regolati e quelli che Qonto ha poi stornato (il suo saldo non conta quelli in sospeso)
-COMPLETATO, STORNATO = "completed", "reversed"
+# Stati di un movimento. In sospeso conta già nel saldo disponibile di Qonto (un pagamento con carta, anche per giorni), quindi
+# entra subito; può finire rifiutato, e uno regolato può essere stornato: in tutti e due i casi non è avvenuto.
+IN_SOSPESO, COMPLETATO = "pending", "completed"
+ANNULLATI = ("declined", "reversed")
 
 # Esito della verifica del nome sull'IBAN, nelle parole comuni ai collegamenti
 ESITI_VERIFICA = {
@@ -230,8 +232,8 @@ class QontoAPIClient:
 		return self._api("GET", "/v2/organization")["organization"]["bank_accounts"]
 
 	def iter_movimenti(self, conto: str, dal: _dt.datetime) -> Iterator[dict]:
-		"""I movimenti del conto regolati o stornati, cambiati da `dal` in poi (Qonto aggiorna `updated_at` a ogni
-		cambio di stato), dal più vecchio."""
+		"""I movimenti del conto, in qualunque stato, cambiati da `dal` in poi (Qonto aggiorna `updated_at` a ogni cambio
+		di stato), dal più vecchio."""
 		pagina = 1
 		while pagina:
 			risposta = self._api(
@@ -239,7 +241,7 @@ class QontoAPIClient:
 				"/v2/transactions",
 				params={
 					"bank_account_id": conto,
-					"status[]": [COMPLETATO, STORNATO],
+					"status[]": [IN_SOSPESO, COMPLETATO, *ANNULLATI],  # senza, Qonto dà solo i regolati
 					"updated_at_from": collegamenti.iso8601(dal),
 					"sort_by": "updated_at:asc",
 					"per_page": PER_PAGINA,
@@ -330,13 +332,15 @@ class QontoAPIClient:
 # ---------------------------------------------------------------------------
 
 def normalize_qonto_tx(tx: dict) -> dict:
-	"""Un movimento regolato di Qonto come voce allineata a `BankCSVParser.parse()`. Le commissioni di Qonto sono
-	movimenti a parte (`qonto_fee`): qui non c'è mai una commissione compresa."""
+	"""Un movimento di Qonto, regolato o in sospeso, come voce allineata a `BankCSVParser.parse()`. Le commissioni di
+	Qonto sono movimenti a parte (`qonto_fee`): qui non c'è mai una commissione compresa."""
+	in_sospeso = tx["status"] == IN_SOSPESO
+	# Il giorno in cui Qonto lo regola o, in sospeso, quello in cui è stato fatto: all'ora del sito, Qonto scrive in tempo universale
+	momento = get_datetime(tx["emitted_at"] if in_sospeso else tx["settled_at"]).replace(tzinfo=None)
 	segno = {"credit": 1, "debit": -1}[tx["side"]]
 	in_valuta = tx.get("local_currency") and tx["local_currency"] != tx["currency"]
 	return {
-		# Il giorno in cui Qonto lo regola, all'ora del sito: `settled_at` è in tempo universale
-		"date": convert_utc_to_system_timezone(get_datetime(tx["settled_at"]).replace(tzinfo=None)).date().isoformat(),
+		"date": convert_utc_to_system_timezone(momento).date().isoformat(),
 		"transaction_id": tx["id"],
 		"description": " ".join(filter(None, (tx.get("label"), tx.get("reference")))) or tx["id"],
 		**movement(segno * float(tx["amount"])),
@@ -346,6 +350,7 @@ def normalize_qonto_tx(tx: dict) -> dict:
 		"solede_orig_currency": tx["local_currency"] if in_valuta else None,
 		"solede_orig_amount": abs(float(tx["local_amount"])) if in_valuta else 0.0,
 		"solede_beneficiary_iban": _iban_controparte(tx),
+		"revolut_in_sospeso": int(in_sospeso),
 	}
 
 
@@ -422,5 +427,6 @@ def map_account_to_bank_account(connection: str, conto: str, bank_account: str) 
 
 
 def saldo(bank_account: str) -> float:
-	"""Il saldo vero del conto Qonto mappato sul Bank Account."""
-	return collegamenti.saldo(COLLEGAMENTO, bank_account, lambda collegamento: QontoAPIClient(collegamento).conti())
+	"""Il saldo vero del conto Qonto mappato sul Bank Account: quello disponibile, lo stesso dell'app. `balance` non conta
+	i movimenti in sospeso."""
+	return collegamenti.saldo(COLLEGAMENTO, bank_account, lambda collegamento: QontoAPIClient(collegamento).conti(), "authorized_balance")
