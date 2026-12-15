@@ -11,11 +11,11 @@ from frappe.utils import add_to_date, getdate, now_datetime
 
 from solede_openbanking import collegamenti
 from solede_openbanking.api.qonto import (
-	ANNULLATI,
 	COLLEGAMENTO,
 	DOCTYPE,
 	RINNOVA_ENTRO_MINUTI,
 	QontoAPIClient,
+	non_avvenuto,
 	normalize_qonto_tx,
 	rinnova_accesso,
 )
@@ -69,8 +69,8 @@ def _pull_transactions(client: QontoAPIClient, from_dt) -> dict:
 	mismatches = []
 	for conto in collegamenti.conti_mappati(COLLEGAMENTO, bank=connessione.bank):
 		for tx in client.iter_movimenti(conto.conto, from_dt):
-			if tx["status"] in ANNULLATI:
-				mismatches += collegamenti.annulla_movimento(COLLEGAMENTO, tx["id"], tx["status"])
+			if motivo := non_avvenuto(tx):
+				mismatches += collegamenti.annulla_movimento(COLLEGAMENTO, tx["id"], motivo)
 				continue
 			normalized = normalize_qonto_tx(tx)
 			if getdate(normalized["date"]) < partenza:

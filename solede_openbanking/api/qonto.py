@@ -331,6 +331,14 @@ class QontoAPIClient:
 # Normalizzazione dei movimenti: JSON Qonto → schema BankCSVParser
 # ---------------------------------------------------------------------------
 
+def non_avvenuto(tx: dict) -> str | None:
+	"""Perché un movimento di Qonto non è avvenuto, o None: rifiutato, stornato, oppure a importo zero (la verifica di una
+	carta, o una somma bloccata e poi liberata)."""
+	if tx["status"] in ANNULLATI:
+		return tx["status"]
+	return None if float(tx["amount"]) else "importo zero"
+
+
 def normalize_qonto_tx(tx: dict) -> dict:
 	"""Un movimento di Qonto, regolato o in sospeso, come voce allineata a `BankCSVParser.parse()`. Le commissioni di
 	Qonto sono movimenti a parte (`qonto_fee`): qui non c'è mai una commissione compresa."""

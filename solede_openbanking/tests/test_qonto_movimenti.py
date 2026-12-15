@@ -110,6 +110,16 @@ class TestMovimentiQonto(IntegrationTestCase):
 		self.assertEqual(self._giro({**mai_entrato, "status": "declined"})["created"], 0)
 		self.assertFalse(self._nomi(mai_entrato))
 
+	def test_a_importo_zero_non_e_un_movimento(self):
+		"""La verifica di una carta non entra; una somma bloccata che Qonto poi libera, a zero, si annulla."""
+		verifica, _regolato = self._in_sospeso(0.0)
+		self.assertEqual(self._giro(verifica)["created"], 0)
+		self.assertFalse(self._nomi(verifica))
+		bloccata, _regolato = self._in_sospeso(1.0)
+		self._giro(bloccata)
+		self.assertEqual(self._giro({**bloccata, "amount": 0.0})["mismatches"], [])
+		self.assertEqual(self._nomi(bloccata)[0].docstatus, 2)
+
 	def test_stornato_si_annulla(self):
 		pagamento = _movimento("2026-12-05", 30.0)
 		self._giro(pagamento)
