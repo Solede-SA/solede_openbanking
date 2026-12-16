@@ -116,7 +116,7 @@ class TestCommissioniRevolut(IntegrationTestCase):
 		return [
 			(flt(m.deposit - m.withdrawal, 2), m.acube_status)
 			for m in frappe.get_all(
-				"Bank Transaction", filters={"description": ["like", f"%{self.id}"]},
+				"Bank Transaction", filters={"description": ["like", f"%{self.id}%"]},
 				fields=["deposit", "withdrawal", "acube_status"], order_by="creation",
 			)
 		]
@@ -136,6 +136,26 @@ class TestCommissioniRevolut(IntegrationTestCase):
 		for _giro in range(2):
 			self._importa(self._bcc(giorno, 1, "posted"), self._bcc(giorno, 2, "posted"))
 		self.assertEqual(self._movimenti_bcc(), [(766.04, "posted"), (766.04, "posted")])
+
+	def test_bcc_contabilizzato_con_la_causale(self):
+		"""Il 15/12/2026: la BCC contabilizza il bonifico aggiungendo la causale in coda alla descrizione. Resta lo stesso
+		movimento, con la descrizione completa e un registro solo."""
+		giorno = "2031-12-15"
+		self._importa(self._bcc(giorno, 0, "pending", "-5000.00"))
+		contabilizzato = self._bcc(giorno, 1, "posted", "-5000.00")
+		contabilizzato["description"] += "Nuovo conto"
+		for _giro in range(2):
+			self._importa(contabilizzato)
+		self.assertEqual(self._movimenti_bcc(), [(-5000.0, "posted")])
+		self.assertTrue(frappe.db.exists("Bank Transaction", {"description": contabilizzato["description"]}))
+		self.assertFalse(self._registro(contabilizzato["transactionId"]))
+
+	def test_bcc_altro_bonifico_stesso_importo(self):
+		"""Stesso giorno e importo ma un'altra descrizione: è un altro bonifico, quello in attesa resta in attesa."""
+		giorno = "2031-12-16"
+		self._importa(self._bcc(giorno, 0, "pending", descrizione="Bonifico ROSSI"))
+		self._importa(self._bcc(giorno, 1, "posted", descrizione="Bonifico BIANCHI"))
+		self.assertEqual(self._movimenti_bcc(), [(766.04, "pending"), (766.04, "posted")])
 
 	def test_bcc_rinumerata_nella_giornata(self):
 		"""Il 01/12/2026: il trasferimento entra primo nella giornata e la BCC rinumera gli altri. Ogni movimento resta il

@@ -534,6 +534,12 @@ def importo_e_descrizione(transaction_data):
 	return {**movement(float(transaction_data.get("amount", 0))), "description": transaction_data.get("description", "")[:140]}
 
 
+def stessa_descrizione(in_attesa, contabilizzata):
+	"""Vero se è lo stesso movimento prima e dopo la contabilizzazione: la banca può aggiungere la causale in coda (BCC, il
+	15/12/2026: «… BEN Solede srl» è diventato «… BEN Solede srlNuovo conto»)."""
+	return contabilizzata.startswith(in_attesa)
+
+
 def codice_del_giorno(transaction_data):
 	"""Vero se `extra.id` è solo il giorno di addebito e un numero, come per la BCC (20261120-1): un codice che dice la
 	posizione del movimento nel giorno, non quale movimento è."""
@@ -545,21 +551,26 @@ def movimento_bcc(transaction_data, bank_account, presi):
 	"""Il Bank Transaction già importato di un movimento BCC, o None. Il codice BCC è la posizione nel giorno e cambia
 	quando ne entra uno nuovo (il 01/12/2026 il trasferimento da Revolut ha preso il codice del bollo ed è stato
 	scartato) e quando il movimento è contabilizzato: si riconosce da conto, giorno di addebito, importo e descrizione,
-	in qualunque stato. Gli annullati non contano; `presi` sono quelli già assegnati in questa lettura, così due bonifici
-	uguali dello stesso giorno restano due. Mai con i codici veri (Revolut): unirebbe due pagamenti uguali."""
-	return frappe.db.get_value(
-		"Bank Transaction",
-		{
-			"bank_account": bank_account,
-			"api_source": "ACube",
-			"docstatus": 1,
-			"acube_booking_date": giorno_di_addebito(transaction_data),
-			"name": ["not in", presi],
-			**importo_e_descrizione(transaction_data),
-		},
-		"name",
-		order_by="creation",
+	in qualunque stato; se è contabilizzato e nessuno è identico, quello in attesa con la `stessa_descrizione`. Gli
+	annullati non contano; `presi` sono quelli già assegnati in questa lettura, così due bonifici uguali dello stesso
+	giorno restano due. Mai con i codici veri (Revolut): unirebbe due pagamenti uguali."""
+	importo = importo_e_descrizione(transaction_data)
+	descrizione = importo.pop("description")
+	filtri = {
+		"bank_account": bank_account,
+		"api_source": "ACube",
+		"docstatus": 1,
+		"acube_booking_date": giorno_di_addebito(transaction_data),
+		"name": ["not in", presi],
+		**importo,
+	}
+	identico = frappe.db.get_value("Bank Transaction", {**filtri, "description": descrizione}, "name", order_by="creation")
+	if identico or transaction_data.get("status") != "posted":
+		return identico
+	in_attesa = frappe.get_all(
+		"Bank Transaction", filters={**filtri, "acube_status": "pending"}, fields=["name", "description"], order_by="creation",
 	)
+	return next((bt.name for bt in in_attesa if stessa_descrizione(bt.description, descrizione)), None)
 
 
 def gia_importato(transaction_data, bank_account, presi):
@@ -580,9 +591,9 @@ def gia_importato(transaction_data, bank_account, presi):
 
 def contabilizza(bank_transaction, transaction_data, transaction_log):
 	"""La versione contabilizzata di un movimento confermato ancora in attesa (Revolut: lo stesso codice; BCC: lo stesso
-	contenuto, `movimento_bcc`): il movimento e il registro passano a contabilizzato. Se la banca lo ha contabilizzato con un
-	altro importo o un'altra descrizione si ferma con l'errore e il movimento resta com'è: va guardato, non corretto da
-	solo."""
+	contenuto, `movimento_bcc`): il movimento e il registro passano a contabilizzato e il movimento prende la descrizione
+	completa. Se la banca lo ha contabilizzato con un altro importo o senza la `stessa_descrizione` si ferma con l'errore e
+	il movimento resta com'è: va guardato, non corretto da solo."""
 	if transaction_data.get("status") != "posted":
 		return
 	bt = frappe.db.get_value(
@@ -591,13 +602,14 @@ def contabilizza(bank_transaction, transaction_data, transaction_log):
 	if bt.docstatus != 1 or bt.acube_status != "pending":
 		return
 	nuovo = importo_e_descrizione(transaction_data)
-	if (flt(bt.deposit, 2), flt(bt.withdrawal, 2), bt.description) != (flt(nuovo["deposit"], 2), flt(nuovo["withdrawal"], 2), nuovo["description"]):
+	stesso_importo = (flt(bt.deposit, 2), flt(bt.withdrawal, 2)) == (flt(nuovo["deposit"], 2), flt(nuovo["withdrawal"], 2))
+	if not stesso_importo or not stessa_descrizione(bt.description, nuovo["description"]):
 		frappe.throw(
 			_("Movimento {0}: la banca lo ha contabilizzato come «{1}» di {2}, qui è «{3}» di {4}. Va controllato a mano.").format(
 				bank_transaction, nuovo["description"], flt(nuovo["deposit"] or nuovo["withdrawal"], 2), bt.description, flt(bt.deposit or bt.withdrawal, 2),
 			)
 		)
-	frappe.db.set_value("Bank Transaction", bank_transaction, "acube_status", "posted")
+	frappe.db.set_value("Bank Transaction", bank_transaction, {"acube_status": "posted", "description": nuovo["description"]})
 	frappe.db.set_value("ACube Transaction Log", transaction_log, "transaction_status", "posted")
 
 
