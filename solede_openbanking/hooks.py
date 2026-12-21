@@ -161,10 +161,10 @@ scheduler_events = {
 	"hourly": [
 		"solede_openbanking.api.scheduled_tasks.sync_all_openbanking_data",
 		"solede_openbanking.revolut_sync.sync_revolut_transactions",
-		"solede_openbanking.qonto_sync.sync_qonto_transactions",
 	],
-	# La chiave d'accesso di Qonto dura un'ora e la sua chiave di rinnovo è monouso: si rinnova solo qui
-	"cron": {"*/20 * * * *": ["solede_openbanking.qonto_sync.rinnova_accessi"]},
+	# La chiave d'accesso di Qonto dura un'ora e la sua chiave di rinnovo è monouso: si rinnova solo qui. Movimenti nello
+	# stesso lavoro, dopo il rinnovo: un rinnovo brucia la chiave d'accesso che un altro lavoro sta usando
+	"cron": {"*/20 * * * *": ["solede_openbanking.qonto_sync.giro"]},
 }
 
 doc_events = {"Payment Entry": {"before_save": "solede_openbanking.payment_entry.azzera_data_di_liquidazione_su_rettifica"}}

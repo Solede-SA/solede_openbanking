@@ -152,12 +152,12 @@ def da_autorizzare_di_nuovo(diretto: Diretto, connection_name: str, error_msg: s
 			<p>Il refresh_token per la connessione {banca} <strong>{conn.bank}</strong>
 			è stato rifiutato dalla banca (probabile revoca dal Portal o app cancellata).</p>
 			<p>Errore: <code>{frappe.utils.escape_html(error_msg)}</code></p>
-			<p>Il sync orario è in pausa per questa connessione. Per riattivarla:</p>
+			<p>Il sync è in pausa per questa connessione. Per riattivarla:</p>
 			<ol>
 				<li><a href="{diretto.consent_url(conn)}">Click qui per ri-autorizzare in {banca}</a> (apre il consent screen)</li>
 				<li>Approva i permessi ({conn.permessi})</li>
 				<li>Verrai reindirizzato al record <a href="{get_url_to_form(doctype, connection_name)}">{connection_name}</a></li>
-				<li>Il sync orario riprenderà al prossimo giro da
+				<li>Il sync riprenderà al prossimo giro da
 					<code>{conn.last_sync_at or conn.cutover_date}</code> — nessuna transazione persa</li>
 			</ol>
 		""",

@@ -1,8 +1,8 @@
 # Copyright (c) 2026, Solede SA and contributors
 # For license information, please see license.txt
-"""Movimenti dal collegamento diretto a Qonto: giro orario, «Sync Now», recupero da una data; e il giro che tiene
-valida la chiave d'accesso. I movimenti in sospeso entrano subito, perché il saldo disponibile di Qonto li conta già: il
-giro li completa quando Qonto li regola, o li annulla."""
+"""Movimenti dal collegamento diretto a Qonto: giro ogni 20 minuti (chiave d'accesso tenuta valida, poi movimenti),
+«Sync Now», recupero da una data. I movimenti in sospeso entrano subito, perché il saldo disponibile di Qonto li conta
+già: il giro li completa quando Qonto li regola, o li annulla."""
 
 from __future__ import annotations
 
@@ -28,8 +28,16 @@ from solede_openbanking.solede_openbanking.doctype.csv_bank_import.csv_bank_impo
 SYNC_OVERLAP_DAYS = 1
 
 
+def giro() -> None:
+	"""Ogni 20 minuti, nello stesso lavoro e in quest'ordine: chiavi d'accesso rinnovate, poi movimenti. Un rinnovo brucia
+	subito la chiave d'accesso vecchia: un giro dei movimenti in un altro lavoro che la stesse usando avrebbe un 401. Il
+	rinnovo conferma subito, quindi i movimenti leggono la chiave nuova."""
+	rinnova_accessi()
+	sync_qonto_transactions()
+
+
 def rinnova_accessi() -> None:
-	"""Ogni 20 minuti: la chiave d'accesso di ogni collegamento attivo e collegato resta valida, anche di quelli che
+	"""La chiave d'accesso di ogni collegamento attivo e collegato resta valida, anche di quelli che
 	servono solo ai bonifici. Si guardano solo i collegamenti la cui chiave sta per scadere."""
 	scade_entro = add_to_date(now_datetime(), minutes=RINNOVA_ENTRO_MINUTI)
 	collegamenti.giro(COLLEGAMENTO, rinnova_accesso, "accesso non rinnovato per", access_token_scade=["<=", scade_entro])
@@ -43,7 +51,7 @@ def rinnova(connection_name: str) -> str:
 
 
 def sync_qonto_transactions() -> None:
-	"""Giro orario: ogni Qonto Connection attiva, collegata, che importa i movimenti."""
+	"""I movimenti di ogni Qonto Connection attiva, collegata, che importa i movimenti."""
 	collegamenti.giro(COLLEGAMENTO, _sync_one_connection, "movimenti non importati da", importa_movimenti=1)
 
 

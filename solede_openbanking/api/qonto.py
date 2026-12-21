@@ -3,9 +3,10 @@
 """
 Collegamento diretto a Qonto (Business API, accesso OAuth): consenso, chiavi, conti, movimenti e bonifici.
 
-La chiave di rinnovo di Qonto è monouso: ogni rinnovo ne dà una nuova e brucia la vecchia. Per non perderla in una
-transazione annullata si rinnova solo in due punti che confermano subito: il giro `qonto_sync.rinnova_accessi` e il
-pulsante «Rinnova l'accesso». Il client usa la chiave d'accesso salvata e, se è scaduta, lo dice.
+La chiave di rinnovo di Qonto è monouso: ogni rinnovo ne dà una nuova e brucia la vecchia, chiave d'accesso compresa.
+Per non perderla in una transazione annullata si rinnova solo in due punti che confermano subito: il giro `qonto_sync.giro`
+e il pulsante «Rinnova l'accesso». Il client usa la chiave d'accesso salvata e, se è scaduta, lo dice. Il consenso
+revocato lo dice solo il rinnovo: un 401 sui dati può essere una chiave appena bruciata da un rinnovo.
 
 Riferimenti documentazione Qonto:
 - https://docs.qonto.com/guides/authentication/oauth-flow
@@ -87,7 +88,7 @@ def _endpoints(environment: str) -> dict[str, str]:
 
 
 class QontoAuthRevokedError(Exception):
-	"""Qonto rifiuta la chiave di rinnovo o quella d'accesso (consenso revocato, scaduto, applicazione cancellata)."""
+	"""Qonto rifiuta la chiave di rinnovo (consenso revocato, scaduto, applicazione cancellata)."""
 
 
 class QontoAPIError(Exception):
@@ -207,14 +208,11 @@ class QontoAPIClient:
 		}
 
 	def _richiesta(self, method: str, path: str, headers: dict | None = None, **kwargs) -> requests.Response:
-		"""Una chiamata a Qonto, risposta com'è; `kwargs` vanno a requests (params, json). Una chiave d'accesso non
-		scaduta che Qonto rifiuta vuol dire consenso revocato."""
-		response = requests.request(
+		"""Una chiamata a Qonto, risposta com'è; `kwargs` vanno a requests (params, json). Un 401 è un errore come gli
+		altri, non un consenso revocato: lo dà anche una chiave appena bruciata da un rinnovo in un altro processo."""
+		return requests.request(
 			method, f"{self._endpoints['api']}{path}", headers={**self._intestazioni(), **(headers or {})}, timeout=REQUEST_TIMEOUT, **kwargs
 		)
-		if response.status_code == 401:
-			raise QontoAuthRevokedError(f"{method} {path} → HTTP 401: {response.text}")
-		return response
 
 	@staticmethod
 	def _contenuto(response: requests.Response, method: str, path: str) -> dict | None:

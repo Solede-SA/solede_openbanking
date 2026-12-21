@@ -99,9 +99,22 @@ class TestAccessoQonto(IntegrationTestCase):
 		self.assertIn("https://oauth.qonto.com/oauth2/auth?", email.call_args.kwargs["message"])
 		self.assertEqual(self._chiavi(), ("accesso-1", "rinnovo-1"))
 
-	def test_chiave_rifiutata_da_qonto_e_un_consenso_revocato(self):
-		with patch.object(qonto.requests, "request", return_value=_risposta({"errors": [{"code": "unauthorized"}]}, 401)), self.assertRaises(qonto.QontoAuthRevokedError):
-			qonto.QontoAPIClient(self.nome).conti()
+	def test_chiave_d_accesso_rifiutata_e_un_errore_non_un_consenso_revocato(self):
+		"""Il 401 del 21/12/2026 alle 03:00: la chiave appena bruciata da un rinnovo in un altro lavoro. Si vede l'errore,
+		il collegamento resta collegato e nessuno riceve l'email del consenso."""
+		with patch.object(qonto.requests, "request", return_value=_risposta({"errors": [{"code": "unauthorized"}]}, 401)), \
+				patch.object(collegamenti.frappe, "sendmail") as email, patch.object(frappe, "log_error") as errore:
+			qonto_sync.sync_qonto_transactions()
+		self.assertEqual(frappe.db.get_value("Qonto Connection", self.nome, "connection_status"), "Connected")
+		email.assert_not_called()
+		self.assertEqual(errore.call_args.kwargs["title"], f"Qonto: movimenti non importati da {self.nome}")
+
+	def test_il_giro_rinnova_prima_dei_movimenti(self):
+		chiamate = []
+		with patch.object(qonto_sync, "rinnova_accessi", side_effect=lambda: chiamate.append("rinnovo")), \
+				patch.object(qonto_sync, "sync_qonto_transactions", side_effect=lambda: chiamate.append("movimenti")):
+			qonto_sync.giro()
+		self.assertEqual(chiamate, ["rinnovo", "movimenti"])
 
 	def test_il_consenso_chiede_i_permessi_del_collegamento(self):
 		collegamento = frappe._dict(name=self.nome, client_id="applicazione", redirect_uri="https://erp.example.com/ritorno", environment="Production", permessi="READ,WRITE")
