@@ -17,6 +17,7 @@ from typing import NamedTuple
 import frappe
 from frappe import _
 from frappe.utils import flt, get_datetime, get_url_to_form, getdate, now_datetime
+from frappe.utils.password import get_encryption_key
 from frappe.utils.user import get_users_with_role
 
 from solede_openbanking import spese_bancarie
@@ -72,15 +73,10 @@ def valida(collegamento) -> None:
 _STATE_NONCE_BYTES = 16
 
 
-def _state_secret() -> bytes:
-	secret = frappe.local.conf.get("secret_key") or frappe.local.conf.get("encryption_key")
-	if not secret:
-		frappe.throw(_("Site config senza secret_key/encryption_key — impossibile firmare lo state OAuth."))
-	return secret.encode("utf-8")
-
-
 def _firma(connection_name: str, nonce: str) -> str:
-	return hmac.new(_state_secret(), f"{connection_name}|{nonce}".encode(), hashlib.sha256).hexdigest()
+	return hmac.new(
+		get_encryption_key().encode(), f"{connection_name}|{nonce}".encode(), hashlib.sha256
+	).hexdigest()
 
 
 def stato_firmato(connection_name: str) -> str:
