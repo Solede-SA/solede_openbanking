@@ -269,6 +269,29 @@ window.OpenBankingHelpers = {
 	},
 
 	/**
+	 * Proteggi gli avvisi: A-Cube li manda con l'intestazione di accesso dell'utente degli avvisi
+	 */
+	protect_webhooks: function(frm) {
+		frappe.confirm(
+			__("A-Cube manderà ogni avviso con l'intestazione di accesso dell'utente degli avvisi: gli avvisi già configurati vengono sostituiti. Continuare?"),
+			() => {
+				this.call_api(
+					"solede_openbanking.api.webhook_management.protect_webhooks",
+					{ company: frm.doc.name },
+					"Sostituzione degli avvisi in corso...",
+					(r) => {
+						frappe.msgprint({
+							title: __("Cosa ha salvato A-Cube"),
+							message: "<pre>" + frappe.utils.escape_html(JSON.stringify(r.message.webhooks, null, 2)) + "</pre>"
+						});
+						frm.reload_doc();
+					}
+				);
+			}
+		);
+	},
+
+	/**
 	 * Sincronizza webhook
 	 */
 	sync_webhooks: function(frm) {

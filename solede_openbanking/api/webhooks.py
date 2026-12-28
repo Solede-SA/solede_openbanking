@@ -146,7 +146,8 @@ def verify_http_signature(request, fiscal_id):
 			f"Invalid HTTP signature: {e!s}\n"
 			f"Request URL: {request.url}\n"
 			f"Request Method: {request.method}\n"
-			f"Headers: {json.dumps(dict(request.headers), indent=2)}",
+			# Senza Authorization: porta il segreto dell'utente degli avvisi
+			f"Headers: {json.dumps({k: v for k, v in request.headers.items() if k.lower() != 'authorization'}, indent=2)}",
 			"Webhook Signature Error",
 		)
 		return False
@@ -240,6 +241,7 @@ def create_webhook_log(webhook_type, fiscal_id, company, payload):
 			"fiscal_id": fiscal_id,
 			"company": company,
 			"received_at": datetime.now(),
+			"received_as": frappe.session.user,
 			"payload": json.dumps(payload, indent=2),
 			"processed": 0,
 		}

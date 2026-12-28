@@ -245,9 +245,15 @@ override_whitelisted_methods = {"solede_riconciliazione.api.revolut.callback": "
 # 	"Logging DocType Name": 30  # days to retain logs
 # }
 
+# L'avviso di A-Cube arriva come utente degli avvisi, un Website User: sui siti che chiudono /api agli utenti del
+# portale (solede_auth.portal_gate) deve stare nell'elenco. Il metodo ha la sua guardia.
+portal_api_allowlist = ["/api/method/solede_openbanking.api.webhooks.acube_webhook"]
+
 # Fixtures
 # --------
 fixtures = [
+	# Il ruolo dell'utente con cui A-Cube si presenta ai nostri avvisi (webhook_management.WEBHOOK_ROLE)
+	{"dt": "Role", "filters": [["name", "in", ["Avvisi bancari"]]]},
 	{
 		"dt": "Custom Field",
 		"filters": [

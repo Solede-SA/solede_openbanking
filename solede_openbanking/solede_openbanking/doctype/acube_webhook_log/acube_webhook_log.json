@@ -11,6 +11,7 @@
   "company",
   "column_break_3",
   "received_at",
+  "received_as",
   "processed",
   "section_break_6",
   "payload",
@@ -54,6 +55,13 @@
    "in_list_view": 1,
    "label": "Received At",
    "reqd": 1
+  },
+  {
+   "description": "L'utente con cui A-Cube si è presentato: «Guest» se l'avviso è arrivato senza intestazione di accesso",
+   "fieldname": "received_as",
+   "fieldtype": "Data",
+   "label": "Arrivato come",
+   "read_only": 1
   },
   {
    "fieldname": "processed",

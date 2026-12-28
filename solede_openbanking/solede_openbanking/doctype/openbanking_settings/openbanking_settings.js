@@ -249,6 +249,10 @@ frappe.ui.form.on("OpenBanking Settings", {
                         OpenBankingHelpers.remove_all_webhooks(frm);
                     }, __("Webhook"));
 
+                    frm.add_custom_button(__("Proteggi gli avvisi"), () => {
+                        OpenBankingHelpers.protect_webhooks(frm);
+                    }, __("Webhook"));
+
                     // Bottoni test per ciascun webhook configurato
                     frm.doc.webhooks.forEach(function(webhook) {
                         if (webhook.configured && webhook.webhook_uuid) {
