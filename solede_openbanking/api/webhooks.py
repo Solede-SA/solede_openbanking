@@ -12,6 +12,8 @@ from frappe import _
 from frappe.utils.user import get_users_with_role
 from requests_http_signature import HTTPSignatureAuth, InvalidSignature, algorithms
 
+from solede_openbanking.api.webhook_management import WEBHOOK_ROLE
+
 # Cache per la chiave pubblica (evita chiamate ripetute)
 _public_key_cache = None
 
@@ -55,7 +57,7 @@ def get_acube_public_key(fiscal_id):
 		frappe.throw(_(f"OpenBanking Settings non trovato per company: {company}"))
 
 	# Costruisci l'URL per la chiave pubblica
-	url = f"{api_url}/signature-public-key"
+	url = f"{api_url.rstrip('/')}/signature-public-key"
 
 	try:
 		response = requests.get(url, timeout=10)
@@ -162,14 +164,16 @@ def verify_http_signature(request, fiscal_id):
 		return False
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist()
 def acube_webhook():
 	"""
 	Endpoint per ricevere webhook da ACube Open Banking API.
 	Gestisce eventi: connect, reconnect, payment.
+	A-Cube si presenta come utente degli avvisi (pulsante «Proteggi gli avvisi»); poi vale la firma della richiesta.
 
 	URL: /api/method/solede_openbanking.api.webhooks.acube_webhook
 	"""
+	frappe.only_for(WEBHOOK_ROLE)
 	try:
 		# Verifica metodo
 		if frappe.request.method != "POST":

@@ -1,10 +1,13 @@
 """«Proteggi gli avvisi» (webhook_management.protect_webhooks): A-Cube riceve, per ogni avviso configurato,
 l'intestazione Authorization dell'utente degli avvisi, che ha solo il suo ruolo senza Desk. Il segreto non torna
-mai a chi clicca e non cambia a ogni clic. Ogni avviso arrivato registra con quale utente si è presentato. A-Cube è simulato."""
+mai a chi clicca e non cambia a ogni clic. L'avviso non accetta chiamate senza utente né da utenti senza quel ruolo, e
+registra con quale utente è arrivato. A-Cube è simulato."""
 
 from unittest.mock import patch
 
 import frappe
+import requests
+from frappe.core.doctype.user.test_user import test_user
 from frappe.tests import IntegrationTestCase
 from frappe.utils.password import get_decrypted_password
 
@@ -71,3 +74,20 @@ class TestProtectWebhooks(IntegrationTestCase):
 	def test_l_avviso_registra_con_quale_utente_e_arrivato(self):
 		log = webhooks.create_webhook_log("connect", "IT00000000000", COMPANY, {})
 		self.assertEqual(log.received_as, "Administrator")
+
+	def test_l_avviso_non_accetta_chiamate_senza_utente(self):
+		self.assertNotIn(webhooks.acube_webhook, frappe.guest_methods)
+
+	def test_un_utente_connesso_senza_il_ruolo_degli_avvisi_non_passa(self):
+		with test_user(roles=[], user_type="Website User") as user, self.set_user(user.name):
+			with self.assertRaises(frappe.PermissionError):
+				webhooks.acube_webhook()
+
+	def test_la_chiave_pubblica_si_chiede_all_indirizzo_giusto_anche_con_la_barra_finale(self):
+		frappe.db.set_value("OpenBanking Settings", COMPANY, "api_url", "https://acube.example.com/")
+		self.enterContext(patch.object(webhooks, "_public_key_cache", None))
+		self.enterContext(patch.object(webhooks, "get_company_from_fiscal_id", return_value=COMPANY))
+		get = self.enterContext(patch.object(requests, "get", side_effect=requests.ConnectionError))
+		with self.assertRaises(frappe.ValidationError):
+			webhooks.get_acube_public_key("IT00000000000")
+		get.assert_called_once_with("https://acube.example.com/signature-public-key", timeout=10)

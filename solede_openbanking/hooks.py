@@ -246,7 +246,7 @@ override_whitelisted_methods = {"solede_riconciliazione.api.revolut.callback": "
 # }
 
 # L'avviso di A-Cube arriva come utente degli avvisi, un Website User: sui siti che chiudono /api agli utenti del
-# portale (solede_auth.portal_gate) deve stare nell'elenco. Il metodo ha la sua guardia.
+# portale (solede_auth.portal_gate) deve stare nell'elenco. Il metodo accetta solo il ruolo di quell'utente.
 portal_api_allowlist = ["/api/method/solede_openbanking.api.webhooks.acube_webhook"]
 
 # Fixtures

@@ -526,7 +526,8 @@ create_or_get_supplier_bank_account(supplier_name, iban, account_name)
 
 ```python
 acube_webhook()
-# Endpoint pubblico per ricevere webhook ACube
+# Riceve gli avvisi di A-Cube: solo dall'utente degli avvisi (pulsante «Proteggi gli avvisi» in OpenBanking
+# Settings, che registra su A-Cube l'intestazione di accesso), poi verifica la firma della richiesta
 # Gestisce eventi: connect, reconnect, payment
 
 handle_payment_webhook(payload, company, log_name)

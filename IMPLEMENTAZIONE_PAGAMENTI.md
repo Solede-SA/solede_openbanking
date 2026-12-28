@@ -233,7 +233,8 @@ Assicurati di avere configurato:
 - Account OpenBanking abilitati
 
 ### 2. Webhook ACube
-Configura webhook URL in ACube dashboard:
+In OpenBanking Settings, menu «Webhook»: «Configura Tutti i Webhook», poi «Proteggi gli avvisi» (senza
+l'intestazione di accesso l'avviso viene rifiutato). L'indirizzo registrato su A-Cube è:
 ```
 https://[your-domain]/api/method/solede_openbanking.api.webhooks.acube_webhook
 ```
