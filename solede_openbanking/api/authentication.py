@@ -48,9 +48,15 @@ def decode_token_payload(token):
 
 @frappe.whitelist()
 def generate_token(company):
+	"""Pulsante «Generate Token» delle impostazioni: rinnova il token. Il token resta sul server."""
+	frappe.has_permission("OpenBanking Settings", "write", doc=company, throw=True)
+	nuovo_token(company)
+	return {"success": True}
+
+
+def nuovo_token(company):
 	"""
-	Genera un nuovo token di autenticazione per l'azienda specificata.
-	Il token ha una validità di 24 ore.
+	Genera, salva nelle impostazioni e restituisce un nuovo token per l'azienda. Vale 24 ore.
 	"""
 	settings = frappe.get_doc("OpenBanking Settings", company)
 
@@ -90,7 +96,7 @@ def generate_token(company):
 
 		frappe.db.commit()
 
-		return {"success": True, "token": token, "expires_at": expires_at}
+		return token
 
 	except requests.exceptions.RequestException as e:
 		frappe.log_error(f"OpenBanking authentication error: {e!s}", "OpenBanking Authentication")
@@ -104,29 +110,8 @@ def get_valid_token(company):
 	"""
 	settings = frappe.get_doc("OpenBanking Settings", company)
 
-	# Verifica se esiste un token
-	if not settings.access_token or not settings.token_expires_at:
-		# Nessun token presente, generane uno nuovo
-		result = generate_token(company)
-		return result.get("token")
-
-	# Verifica se il token è ancora valido (con margine di 1 ora)
-	now = datetime.now()
-	expiry_threshold = now + timedelta(hours=1)
-
-	if settings.token_expires_at <= expiry_threshold:
-		# Token scaduto o in scadenza, generane uno nuovo
-		result = generate_token(company)
-		return result.get("token")
-
-	# Token ancora valido
+	# Manca, è scaduto o scade entro un'ora: se ne genera uno nuovo
+	if not settings.access_token or not settings.token_expires_at or settings.token_expires_at <= datetime.now() + timedelta(hours=1):
+		return nuovo_token(company)
 	return settings.access_token
 
-
-@frappe.whitelist()
-def get_auth_header(company):
-	"""
-	Restituisce l'header Authorization con un token valido.
-	"""
-	token = get_valid_token(company)
-	return {"Authorization": f"Bearer {token}"}

@@ -462,7 +462,7 @@ L'app aggiunge campi custom a Bank Transaction:
 
 ```python
 generate_token(company)
-# Genera nuovo token JWT
+# Pulsante delle impostazioni: rinnova il token, che resta sul server
 
 get_valid_token(company)
 # Ottiene token valido (rinnova se scaduto)

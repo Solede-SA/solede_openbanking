@@ -5,7 +5,6 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt
-from frappe.utils.file_manager import save_file
 
 from solede_openbanking.solede_openbanking.parsers import get_parser
 
@@ -172,39 +171,3 @@ def insert_bank_transaction(
 	bt.insert(ignore_permissions=ignore_permissions)
 	bt.submit()
 	return bt.name
-
-
-@frappe.whitelist()
-def run_import(file_path, format, bank_account):
-	with open(file_path, "rb") as f:
-		content = f.read()
-
-	file_doc = save_file(
-		fname=file_path.rsplit("/", 1)[-1],
-		content=content,
-		dt="",
-		dn="",
-		is_private=1,
-	)
-
-	doc = frappe.get_doc(
-		{
-			"doctype": "CSV Bank Import",
-			"csv_file": file_doc.file_url,
-			"format": format,
-			"bank_account": bank_account,
-		}
-	).insert(ignore_permissions=True)
-
-	doc.parse_file()
-	doc.create_bank_transactions()
-
-	return {
-		"docname": doc.name,
-		"total": doc.total_transactions,
-		"created": doc.created_count,
-		"skipped": doc.skipped_count,
-		"from_date": str(doc.from_date) if doc.from_date else None,
-		"to_date": str(doc.to_date) if doc.to_date else None,
-		"status": doc.status,
-	}

@@ -118,6 +118,7 @@ def create_business_registry(company, business_email):
 	    company: Nome della company
 	    business_email: Email per il Business Registry (riceverà alert e notifiche)
 	"""
+	frappe.has_permission("OpenBanking Settings", "write", doc=company, throw=True)
 	client = ACubeAPIClient(company)
 
 	if not client.company_doc.company_name:
@@ -160,6 +161,7 @@ def get_business_registry_info(company):
 	Args:
 	    company: Nome della company
 	"""
+	frappe.has_permission("OpenBanking Settings", "read", doc=company, throw=True)
 	client = ACubeAPIClient(company)
 
 	try:
@@ -185,6 +187,7 @@ def start_connect_request(company, return_url=None, bank_manager_email=None, day
 	    days: Numero di giorni per il consenso (1-180, default 180)
 	    test_mode: Se 1, usa banca fake per test (country code XF)
 	"""
+	frappe.has_permission("OpenBanking Settings", "write", doc=company, throw=True)
 	client = ACubeAPIClient(company)
 
 	# Determina il country code in base al test_mode
@@ -242,6 +245,8 @@ def get_accounts(company):
 	Args:
 	    company: Nome della company
 	"""
+	frappe.has_permission("Bank Account", "read", throw=True)
+	frappe.has_permission("Company", "read", doc=company, throw=True)
 	client = ACubeAPIClient(company)
 
 	try:
@@ -309,6 +314,7 @@ def toggle_account(company, uuid, enabled):
 	    uuid: UUID dell'account da abilitare/disabilitare
 	    enabled: 1 per abilitare, 0 per disabilitare
 	"""
+	frappe.has_permission("OpenBanking Settings", "write", doc=company, throw=True)
 	client = ACubeAPIClient(company)
 
 	payload = {"enabled": bool(int(enabled))}
@@ -338,6 +344,7 @@ def delete_account(company, uuid):
 	    company: Nome della company
 	    uuid: UUID dell'account da eliminare
 	"""
+	frappe.has_permission("OpenBanking Settings", "write", doc=company, throw=True)
 	client = ACubeAPIClient(company)
 
 	response_data = client.delete(f"accounts/{uuid}", "Delete Account", expected_status_codes=[202])
@@ -378,6 +385,7 @@ def reconnect_account(company, account_uuid):
 	Returns:
 	    dict: {"success": True, "reconnect_url": "..."}
 	"""
+	frappe.has_permission("OpenBanking Settings", "write", doc=company, throw=True)
 	client = ACubeAPIClient(company)
 
 	response_data = client.get(f"accounts/{account_uuid}/reconnect", "Reconnect Account")
@@ -416,6 +424,8 @@ def get_transactions(company, account_uuid=None, from_date=None, to_date=None, p
 			"items_per_page": items_per_page
 		}
 	"""
+	frappe.has_permission("Bank Transaction", "read", throw=True)
+	frappe.has_permission("Company", "read", doc=company, throw=True)
 	client = ACubeAPIClient(company)
 
 	# Prepara i parametri query
@@ -659,6 +669,8 @@ def import_transactions(company, account_uuid=None, from_date=None, to_date=None
 			"message": "..."
 		}
 	"""
+	frappe.has_permission("Bank Transaction", "create", throw=True)
+	frappe.has_permission("Company", "read", doc=company, throw=True)
 	imported_count = 0
 	skipped_count = 0
 	failed_count = 0
@@ -959,6 +971,7 @@ def cancel_duplicate_transaction(bank_transaction):
 	Returns:
 		dict: {"success": True, "message": "..."}
 	"""
+	frappe.has_permission("Bank Transaction", "cancel", doc=bank_transaction, throw=True)
 	# Ottieni il documento Bank Transaction
 	bank_txn = frappe.get_doc("Bank Transaction", bank_transaction)
 

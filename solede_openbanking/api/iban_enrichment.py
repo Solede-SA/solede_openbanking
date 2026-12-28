@@ -209,6 +209,7 @@ def create_bank_and_account_from_iban(iban, party_type, party, account_name=None
 	"""
 	Crea automaticamente Bank e Bank Account dall'IBAN
 	"""
+	frappe.has_permission("Bank Account", "create", throw=True)
 	# Rimuovi spazi
 	iban_clean = iban.replace(" ", "").upper()
 
@@ -321,6 +322,7 @@ def get_or_create_bank(bank_info):
 @frappe.whitelist()
 def validate_iban_api(iban, company=None, party_type=None, party=None):
 	"""API per validare un IBAN dal client"""
+	frappe.has_permission("Bank Account", "read", throw=True)
 	try:
 		iban_clean = iban.replace(" ", "").upper()
 		is_valid = validate_iban_format(iban_clean)

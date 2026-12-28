@@ -492,6 +492,7 @@ def callback(code: str | None = None, state: str | None = None, **kwargs) -> Non
 		# Fallback: identifichiamo l'unica Revolut Connection in attesa di consent.
 		connection_name = _resolve_pending_connection()
 
+	frappe.has_permission("Revolut Connection", "write", doc=connection_name, throw=True)
 	conn = frappe.get_doc("Revolut Connection", connection_name)
 
 	client = RevolutAPIClient(connection_name)

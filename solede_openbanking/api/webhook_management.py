@@ -20,6 +20,7 @@ def configure_all_webhooks(company):
 	Returns:
 		dict: {"success": True, "message": "...", "configured_webhooks": [...]}
 	"""
+	frappe.has_permission("OpenBanking Settings", "write", doc=company, throw=True)
 	settings = frappe.get_doc("OpenBanking Settings", company)
 	client = ACubeAPIClient(company)
 
@@ -137,6 +138,7 @@ def sync_webhooks(company):
 	Returns:
 		dict: {"success": True, "webhooks": [...]}
 	"""
+	frappe.has_permission("OpenBanking Settings", "write", doc=company, throw=True)
 	settings = frappe.get_doc("OpenBanking Settings", company)
 	client = ACubeAPIClient(company)
 
@@ -184,6 +186,7 @@ def remove_all_webhooks(company):
 	Returns:
 		dict: {"success": True, "message": "...", "removed_count": count}
 	"""
+	frappe.has_permission("OpenBanking Settings", "write", doc=company, throw=True)
 	settings = frappe.get_doc("OpenBanking Settings", company)
 	client = ACubeAPIClient(company)
 
@@ -243,6 +246,7 @@ def test_webhook(company, event):
 	Returns:
 		dict: {"success": True, "message": "...", "test_result": {...}}
 	"""
+	frappe.has_permission("OpenBanking Settings", "write", doc=company, throw=True)
 	settings = frappe.get_doc("OpenBanking Settings", company)
 	client = ACubeAPIClient(company)
 

@@ -112,6 +112,7 @@ def get_supplier_bank_accounts(supplier_name):
 	Returns:
 		list: Lista di dict con bank account info
 	"""
+	frappe.has_permission("Bank Account", "read", throw=True)
 	if not supplier_name:
 		frappe.throw(_("Supplier name is required"))
 
@@ -140,6 +141,8 @@ def get_company_openbanking_accounts(company):
 	Returns:
 		list: Lista di dict con account OpenBanking e capabilities
 	"""
+	frappe.has_permission("Bank Account", "read", throw=True)
+	frappe.has_permission("Company", "read", doc=company, throw=True)
 	if not company:
 		frappe.throw(_("Company is required"))
 
@@ -214,6 +217,7 @@ def initiate_sepa_payment(
 			"uuid": UUID del pagamento
 		}
 	"""
+	frappe.has_permission("OpenBanking Payment", "create", throw=True)
 	# Converti use_instant a booleano: Frappe passa "0"/"1" come stringhe che sono sempre truthy
 	use_instant = frappe.parse_json(use_instant) if isinstance(use_instant, str) else bool(use_instant)
 
@@ -443,6 +447,7 @@ def get_payment_status(payment_uuid):
 	Returns:
 		dict: Status aggiornato del pagamento
 	"""
+	frappe.has_permission("OpenBanking Payment", "read", throw=True)
 	if not payment_uuid:
 		frappe.throw(_("Payment UUID is required"))
 
@@ -496,6 +501,7 @@ def create_or_get_supplier_bank_account(supplier_name, iban, account_name=None):
 	Returns:
 		dict: Bank Account info
 	"""
+	frappe.has_permission("Bank Account", "create", throw=True)
 	# DRY: Riutilizzo totale della funzione esistente
 	bank_account = create_bank_and_account_from_iban(
 		iban=iban, party_type="Supplier", party=supplier_name, account_name=account_name
@@ -521,6 +527,7 @@ def cancel_payment(payment_name):
 	Returns:
 		dict: Risultato dell'operazione
 	"""
+	frappe.has_permission("OpenBanking Payment", "write", doc=payment_name, throw=True)
 	if not payment_name:
 		frappe.throw(_("Payment name is required"))
 
@@ -561,6 +568,7 @@ def create_missing_payment_entry(payment_name):
 	Riusa create_payment_entry_from_payment: se la Purchase Invoice e' gia'
 	saldata non crea nulla.
 	"""
+	frappe.has_permission("Payment Entry", "create", throw=True)
 	payment_doc = frappe.get_doc("OpenBanking Payment", payment_name)
 	if payment_doc.status != "submitted":
 		frappe.throw(

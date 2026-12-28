@@ -10,6 +10,7 @@ import frappe
 import requests
 from frappe import _
 from frappe.utils.user import get_users_with_role
+from requests_http_signature import HTTPSignatureAuth, InvalidSignature, algorithms
 
 # Cache per la chiave pubblica (evita chiamate ripetute)
 _public_key_cache = None
@@ -86,9 +87,6 @@ def verify_http_signature(request, fiscal_id):
 		bool: True se la firma è valida
 	"""
 	try:
-		# Importa la libreria per la verifica (da installare: pip install requests-http-signature)
-		from requests_http_signature import HTTPSignatureAuth, InvalidSignature, algorithms
-
 		# Ottieni header necessari
 		signature = request.headers.get("signature")
 		signature_input = request.headers.get("signature-input")
@@ -141,14 +139,6 @@ def verify_http_signature(request, fiscal_id):
 			wrapped_request, signature_algorithm=algorithms.ED25519, key_resolver=KeyResolver(fiscal_id)
 		)
 
-		return True
-
-	except ImportError:
-		frappe.log_error(
-			"requests-http-signature library not installed. Install with: bench pip install requests-http-signature",
-			"Webhook Signature Error",
-		)
-		# In sviluppo, permetti comunque (da rimuovere in produzione)
 		return True
 
 	except InvalidSignature as e:
