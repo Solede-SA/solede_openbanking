@@ -47,7 +47,7 @@ def decode_token_payload(token):
 
 
 @frappe.whitelist()
-def generate_token(company):
+def generate_token(company: str):
 	"""Pulsante «Generate Token» delle impostazioni: rinnova il token. Il token resta sul server."""
 	frappe.has_permission("OpenBanking Settings", "write", doc=company, throw=True)
 	nuovo_token(company)

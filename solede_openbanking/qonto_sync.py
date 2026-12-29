@@ -4,8 +4,6 @@
 «Sync Now», recupero da una data. I movimenti in sospeso entrano subito, perché il saldo disponibile di Qonto li conta
 già: il giro li completa quando Qonto li regola, o li annulla."""
 
-from __future__ import annotations
-
 import frappe
 from frappe.utils import add_to_date, getdate, now_datetime
 

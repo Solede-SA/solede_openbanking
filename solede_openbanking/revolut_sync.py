@@ -3,8 +3,6 @@
 """Movimenti dal collegamento diretto a Revolut Business: giro orario, «Sync Now», recupero da una data. Una
 commissione compresa nel movimento nuovo diventa subito una spesa bancaria, se il collegamento lo chiede."""
 
-from __future__ import annotations
-
 import frappe
 from frappe.utils import getdate, now_datetime
 

@@ -64,7 +64,7 @@ def protect_webhooks(company: str):
 
 
 @frappe.whitelist()
-def configure_all_webhooks(company):
+def configure_all_webhooks(company: str):
 	"""
 	Configura tutti i webhook (connect, reconnect, payment) su ACube.
 	Crea un webhook separato per ogni tipo di evento.
@@ -175,7 +175,7 @@ def configure_all_webhooks(company):
 
 
 @frappe.whitelist()
-def sync_webhooks(company):
+def sync_webhooks(company: str):
 	"""
 	Sincronizza i webhook locali con quelli configurati su ACube.
 	Recupera la lista dei webhook da ACube e aggiorna lo stato nella child table.
@@ -223,7 +223,7 @@ def sync_webhooks(company):
 
 
 @frappe.whitelist()
-def remove_all_webhooks(company):
+def remove_all_webhooks(company: str):
 	"""
 	Rimuove tutti i webhook configurati su ACube.
 	Aggiorna la child table resettando UUID e status.
@@ -283,7 +283,7 @@ def remove_all_webhooks(company):
 
 
 @frappe.whitelist()
-def test_webhook(company, event):
+def test_webhook(company: str, event: str):
 	"""
 	Testa un webhook specifico recuperando le sue informazioni da ACube.
 

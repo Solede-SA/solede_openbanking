@@ -15,8 +15,6 @@ Riferimenti documentazione Qonto:
 - https://docs.qonto.com/guides/authentication/sca-flows
 """
 
-from __future__ import annotations
-
 import datetime as _dt
 import time
 import urllib.parse as _urlparse

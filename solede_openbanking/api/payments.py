@@ -102,7 +102,7 @@ def parse_payment_systems(systems_array):
 
 
 @frappe.whitelist()
-def get_supplier_bank_accounts(supplier_name):
+def get_supplier_bank_accounts(supplier_name: str):
 	"""
 	Recupera tutti i Bank Account del fornitore.
 
@@ -131,7 +131,7 @@ def get_supplier_bank_accounts(supplier_name):
 
 
 @frappe.whitelist()
-def get_company_openbanking_accounts(company):
+def get_company_openbanking_accounts(company: str):
 	"""
 	Recupera gli account OpenBanking della company con capabilities.
 
@@ -196,7 +196,8 @@ def get_company_openbanking_accounts(company):
 
 @frappe.whitelist()
 def initiate_sepa_payment(
-	reference_doctype, reference_name, account_uuid, creditor_iban, creditor_name=None, use_instant=False
+	reference_doctype: str, reference_name: str, account_uuid: str, creditor_iban: str,
+	creditor_name: str | None = None, use_instant: bool = False
 ):
 	"""
 	Avvia un pagamento SEPA tramite Open Banking API.
@@ -436,7 +437,7 @@ def initiate_sepa_payment(
 
 
 @frappe.whitelist()
-def get_payment_status(payment_uuid):
+def get_payment_status(payment_uuid: str):
 	"""
 	Recupera lo status di un pagamento dall'API e aggiorna il record locale.
 	DRY: Riutilizza ACubeAPIClient.
@@ -488,7 +489,7 @@ def get_payment_status(payment_uuid):
 
 
 @frappe.whitelist()
-def create_or_get_supplier_bank_account(supplier_name, iban, account_name=None):
+def create_or_get_supplier_bank_account(supplier_name: str, iban: str, account_name: str | None = None):
 	"""
 	Crea o recupera un Bank Account per il fornitore.
 	DRY: Riutilizza completamente la funzione esistente da iban_enrichment.
@@ -516,7 +517,7 @@ def create_or_get_supplier_bank_account(supplier_name, iban, account_name=None):
 
 
 @frappe.whitelist()
-def cancel_payment(payment_name):
+def cancel_payment(payment_name: str):
 	"""
 	Annulla un pagamento OpenBanking cambiando il suo stato a 'cancelled'.
 	Permette di sbloccare la fattura per creare un nuovo pagamento.
@@ -561,7 +562,7 @@ def cancel_payment(payment_name):
 
 
 @frappe.whitelist()
-def create_missing_payment_entry(payment_name):
+def create_missing_payment_entry(payment_name: str):
 	"""Crea la Payment Entry per un OpenBanking Payment submitted il cui webhook
 	e' andato perso (es. firma invalida prima del fix domini del 25/08/2026).
 

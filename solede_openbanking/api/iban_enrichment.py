@@ -205,7 +205,9 @@ def parse_api_ninjas_response(data, iban):
 
 
 @frappe.whitelist()
-def create_bank_and_account_from_iban(iban, party_type, party, account_name=None):
+def create_bank_and_account_from_iban(
+	iban: str, party_type: str, party: str, account_name: str | None = None
+):
 	"""
 	Crea automaticamente Bank e Bank Account dall'IBAN
 	"""
@@ -320,7 +322,9 @@ def get_or_create_bank(bank_info):
 
 
 @frappe.whitelist()
-def validate_iban_api(iban, company=None, party_type=None, party=None):
+def validate_iban_api(
+	iban: str, company: str | None = None, party_type: str | None = None, party: str | None = None
+):
 	"""API per validare un IBAN dal client"""
 	frappe.has_permission("Bank Account", "read", throw=True)
 	try:

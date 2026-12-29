@@ -109,7 +109,7 @@ def validate_password(password):
 
 
 @frappe.whitelist()
-def create_business_registry(company, business_email):
+def create_business_registry(company: str, business_email: str):
 	"""
 	Crea un nuovo Business Registry per l'azienda specificata.
 	Nota: questa operazione comporta un addebito.
@@ -154,7 +154,7 @@ def create_business_registry(company, business_email):
 
 
 @frappe.whitelist()
-def get_business_registry_info(company):
+def get_business_registry_info(company: str):
 	"""
 	Recupera le informazioni del Business Registry per l'azienda specificata.
 
@@ -175,7 +175,13 @@ def get_business_registry_info(company):
 
 
 @frappe.whitelist()
-def start_connect_request(company, return_url=None, bank_manager_email=None, days=180, test_mode=0):
+def start_connect_request(
+	company: str,
+	return_url: str | None = None,
+	bank_manager_email: str | None = None,
+	days: int = 180,
+	test_mode: int = 0,
+):
 	"""
 	Avvia il processo di connessione bancaria per il Business Registry.
 	Restituisce un URL dove l'utente può selezionare la banca e autorizzare l'accesso.
@@ -237,7 +243,7 @@ def saldo_conto(company, iban, valuta):
 
 
 @frappe.whitelist()
-def get_accounts(company):
+def get_accounts(company: str):
 	"""
 	Recupera tutti gli account bancari autorizzati per il Business Registry.
 	Aggiorna la child table degli account nel documento OpenBanking Settings.
@@ -304,7 +310,7 @@ def get_accounts(company):
 
 
 @frappe.whitelist()
-def toggle_account(company, uuid, enabled):
+def toggle_account(company: str, uuid: str, enabled: int):
 	"""
 	Abilita o disabilita un account bancario.
 	Disabilitare un account cancella anche il saldo, i dati extra e le transazioni.
@@ -335,7 +341,7 @@ def toggle_account(company, uuid, enabled):
 
 
 @frappe.whitelist()
-def delete_account(company, uuid):
+def delete_account(company: str, uuid: str):
 	"""
 	Elimina un account bancario e tutti gli account associati alla stessa connessione bancaria.
 	Tutti gli account devono essere disabilitati e non avere pagamenti collegati.
@@ -372,7 +378,7 @@ def delete_account(company, uuid):
 
 
 @frappe.whitelist()
-def reconnect_account(company, account_uuid):
+def reconnect_account(company: str, account_uuid: str):
 	"""
 	Avvia il processo di rinnovo del consenso per un account bancario.
 	Restituisce un URL dove l'utente può ri-autorizzare l'accesso.
@@ -402,7 +408,14 @@ def reconnect_account(company, account_uuid):
 
 
 @frappe.whitelist()
-def get_transactions(company, account_uuid=None, from_date=None, to_date=None, page=1, items_per_page=30):
+def get_transactions(
+	company: str,
+	account_uuid: str | None = None,
+	from_date: str | None = None,
+	to_date: str | None = None,
+	page: int = 1,
+	items_per_page: int = 30,
+):
 	"""
 	Recupera le transazioni bancarie dal Business Registry ACube.
 	Se non specificato, recupera le transazioni del mese corrente.
@@ -649,7 +662,9 @@ def parse_date(date_string):
 
 
 @frappe.whitelist()
-def import_transactions(company, account_uuid=None, from_date=None, to_date=None):
+def import_transactions(
+	company: str, account_uuid: str | None = None, from_date: str | None = None, to_date: str | None = None
+):
 	"""
 	Importa le transazioni da ACube API in Bank Transaction.
 	Crea anche log entries in ACube Transaction Log.
@@ -959,7 +974,7 @@ def create_bank_transaction_from_acube(company, bank_account, transaction_data, 
 
 
 @frappe.whitelist()
-def cancel_duplicate_transaction(bank_transaction):
+def cancel_duplicate_transaction(bank_transaction: str):
 	"""
 	Annulla una Bank Transaction duplicata importata da ACube.
 	La Bank Transaction viene cancellata (docstatus=2) rimanendo visibile con stato "Cancelled".

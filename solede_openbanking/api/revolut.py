@@ -9,8 +9,6 @@ Riferimenti documentazione Revolut:
 - https://developer.revolut.com/docs/guides/manage-accounts/get-started/make-your-first-api-request
 """
 
-from __future__ import annotations
-
 import datetime as _dt
 import urllib.parse as _urlparse
 from collections.abc import Iterator
