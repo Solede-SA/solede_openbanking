@@ -113,5 +113,6 @@ def get_valid_token(company):
 	# Manca, è scaduto o scade entro un'ora: se ne genera uno nuovo
 	if not settings.access_token or not settings.token_expires_at or settings.token_expires_at <= datetime.now() + timedelta(hours=1):
 		return nuovo_token(company)
-	return settings.access_token
+	# È un campo Password: nel documento restano gli asterischi, il valore vero si legge da qui.
+	return settings.get_password("access_token")
 
