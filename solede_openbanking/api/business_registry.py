@@ -309,6 +309,13 @@ def get_accounts(company: str):
 		raise
 
 
+def _verifica_conto(company, uuid):
+	"""Il permesso si chiede sulla società: il conto deve essere fra quelli salvati nelle sue impostazioni, altrimenti
+	con l'identificativo di un conto altrui si agirebbe su quello."""
+	if not frappe.db.exists("OpenBanking Account", {"parenttype": "OpenBanking Settings", "parent": company, "uuid": uuid}):
+		raise frappe.PermissionError
+
+
 @frappe.whitelist()
 def toggle_account(company: str, uuid: str, enabled: int):
 	"""
@@ -321,6 +328,7 @@ def toggle_account(company: str, uuid: str, enabled: int):
 	    enabled: 1 per abilitare, 0 per disabilitare
 	"""
 	frappe.has_permission("OpenBanking Settings", "write", doc=company, throw=True)
+	_verifica_conto(company, uuid)
 	client = ACubeAPIClient(company)
 
 	payload = {"enabled": bool(int(enabled))}
@@ -351,6 +359,7 @@ def delete_account(company: str, uuid: str):
 	    uuid: UUID dell'account da eliminare
 	"""
 	frappe.has_permission("OpenBanking Settings", "write", doc=company, throw=True)
+	_verifica_conto(company, uuid)
 	client = ACubeAPIClient(company)
 
 	response_data = client.delete(f"accounts/{uuid}", "Delete Account", expected_status_codes=[202])
@@ -392,6 +401,7 @@ def reconnect_account(company: str, account_uuid: str):
 	    dict: {"success": True, "reconnect_url": "..."}
 	"""
 	frappe.has_permission("OpenBanking Settings", "write", doc=company, throw=True)
+	_verifica_conto(company, account_uuid)
 	client = ACubeAPIClient(company)
 
 	response_data = client.get(f"accounts/{account_uuid}/reconnect", "Reconnect Account")
@@ -439,6 +449,8 @@ def get_transactions(
 	"""
 	frappe.has_permission("Bank Transaction", "read", throw=True)
 	frappe.has_permission("Company", "read", doc=company, throw=True)
+	if account_uuid:
+		_verifica_conto(company, account_uuid)
 	client = ACubeAPIClient(company)
 
 	# Prepara i parametri query

@@ -219,12 +219,12 @@ def initiate_sepa_payment(
 		}
 	"""
 	frappe.has_permission("OpenBanking Payment", "create", throw=True)
+	# Il Desk paga solo le fatture di acquisto: serve il permesso su quella fattura
+	if reference_doctype != "Purchase Invoice":
+		raise frappe.PermissionError
+	frappe.has_permission("Purchase Invoice", "write", doc=reference_name, throw=True)
 	# Converti use_instant a booleano: Frappe passa "0"/"1" come stringhe che sono sempre truthy
 	use_instant = frappe.parse_json(use_instant) if isinstance(use_instant, str) else bool(use_instant)
-
-	# Valida input
-	if not frappe.db.exists(reference_doctype, reference_name):
-		frappe.throw(_("{0} {1} not found").format(reference_doctype, reference_name))
 
 	# Recupera documento di riferimento
 	ref_doc = frappe.get_doc(reference_doctype, reference_name)
@@ -232,13 +232,6 @@ def initiate_sepa_payment(
 	# Valida che sia submitted
 	if ref_doc.docstatus != 1:
 		frappe.throw(_("{0} must be submitted before initiating payment").format(reference_doctype))
-
-	# Valida campi necessari
-	if not hasattr(ref_doc, "company"):
-		frappe.throw(_("{0} does not have a company field").format(reference_doctype))
-
-	if not hasattr(ref_doc, "grand_total"):
-		frappe.throw(_("{0} does not have a grand_total field").format(reference_doctype))
 
 	company = ref_doc.company
 	amount = ref_doc.grand_total
@@ -457,7 +450,8 @@ def get_payment_status(payment_uuid: str):
 	if not payment_name:
 		frappe.throw(_("OpenBanking Payment not found for UUID: {0}").format(payment_uuid))
 
-	payment_doc = frappe.get_doc("OpenBanking Payment", payment_name)
+	# Il permesso su QUEL pagamento: chi è limitato a una società non legge né aggiorna quelli delle altre
+	payment_doc = frappe.get_doc("OpenBanking Payment", payment_name, check_permission="read")
 
 	# Crea client API
 	client = ACubeAPIClient(payment_doc.company)
@@ -561,7 +555,6 @@ def cancel_payment(payment_name: str):
 	}
 
 
-@frappe.whitelist()
 def create_missing_payment_entry(payment_name: str):
 	"""Crea la Payment Entry per un OpenBanking Payment submitted il cui webhook
 	e' andato perso (es. firma invalida prima del fix domini del 25/08/2026).

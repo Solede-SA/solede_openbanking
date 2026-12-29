@@ -12,6 +12,7 @@ from solede_openbanking.solede_openbanking.parsers import get_parser
 class CSVBankImport(Document):
 	@frappe.whitelist()
 	def parse_file(self):
+		self.check_permission("write")
 		if not self.csv_file:
 			frappe.throw(_("Carica un file CSV prima di procedere"))
 		if not self.format:
@@ -71,6 +72,7 @@ class CSVBankImport(Document):
 
 	@frappe.whitelist()
 	def create_bank_transactions(self):
+		self.check_permission("write")
 		if not self.bank_account:
 			frappe.throw(_("Seleziona un Bank Account"))
 		if not self.transactions:
