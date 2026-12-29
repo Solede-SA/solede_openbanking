@@ -3,7 +3,7 @@
 
 import frappe
 from frappe import _
-from solede_common.guest_api import ensure_api_user
+from solede_common.guest_api import api_user_auth_header
 
 from solede_openbanking.api.client import ACubeAPIClient
 
@@ -24,16 +24,6 @@ def _webhook_payload(settings, row) -> dict:
 	return payload
 
 
-def _webhook_token() -> str:
-	"""Il valore dell'intestazione Authorization con cui Frappe riconosce l'utente degli avvisi: lo conoscono solo
-	A-Cube e questo sito. L'utente nasce al primo uso e il segreto poi non cambia: è uno per sito, e rigenerarlo
-	farebbe rifiutare gli avvisi già protetti di un'altra azienda o di un clic rimasto a metà."""
-	if not frappe.db.exists("User", WEBHOOK_USER):
-		ensure_api_user(WEBHOOK_USER, WEBHOOK_ROLE, "Avvisi A-Cube")
-	user = frappe.get_doc("User", WEBHOOK_USER)
-	return f"token {user.api_key}:{user.get_password('api_secret')}"
-
-
 @frappe.whitelist()
 def protect_webhooks(company: str):
 	"""Pulsante «Proteggi gli avvisi»: da qui in poi A-Cube manda ogni avviso con l'intestazione di accesso
@@ -44,7 +34,7 @@ def protect_webhooks(company: str):
 	if not rows:
 		frappe.throw(_("Nessun avviso configurato su A-Cube: prima «Configura Tutti i Webhook»"))
 
-	token = _webhook_token()
+	token = api_user_auth_header(WEBHOOK_USER, WEBHOOK_ROLE, "Avvisi A-Cube")
 	for row in rows:
 		row.authentication_type = "header"
 		row.authentication_key = "Authorization"
