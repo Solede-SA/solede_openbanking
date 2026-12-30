@@ -3,45 +3,41 @@
 
 import frappe
 from frappe import _
-from solede_common.guest_api import api_user_auth_header
+from solede_common.guest_api import new_alert_auth_header
 
 from solede_openbanking.api.client import ACubeAPIClient
 
-# A-Cube si presenta ai nostri avvisi come questo utente, che ha solo questo ruolo (senza Desk, fixture dell'app)
+# A-Cube si presenta ai nostri avvisi come l'utente degli avvisi dell'azienda, che ha solo questo ruolo (senza
+# Desk, fixture dell'app)
 WEBHOOK_ROLE = "Avvisi bancari"
-WEBHOOK_USER = "acube_webhook@solede.com"
+WEBHOOK_MAILBOX = "acube_webhook"
 
 
 def _webhook_payload(settings, row) -> dict:
-	"""Il corpo con cui A-Cube crea o sostituisce un avviso, coi campi di accesso della sua documentazione."""
-	payload = {"event": row.event, "targetUrl": row.target_url or settings.webhook_base_url}
-	if row.authentication_type:
-		payload |= {
-			"authenticationType": row.authentication_type,
-			"authenticationKey": row.authentication_key,
-			"authenticationToken": row.get_password("authentication_token"),
-		}
-	return payload
+	"""Il corpo con cui A-Cube crea o sostituisce un avviso. L'accesso lo aggiunge «Proteggi gli avvisi»."""
+	return {"event": row.event, "targetUrl": row.target_url or settings.webhook_base_url}
 
 
 @frappe.whitelist()
 def protect_webhooks(company: str):
 	"""Pulsante «Proteggi gli avvisi»: da qui in poi A-Cube manda ogni avviso con l'intestazione di accesso
-	dell'utente degli avvisi. Si può ripetere: sostituisce gli avvisi su A-Cube con la stessa intestazione."""
+	dell'utente degli avvisi dell'azienda. A ogni clic l'intestazione è nuova e va a tutti gli avvisi configurati:
+	da noi non resta. Un avviso creato dopo («Configura Tutti i Webhook») nasce senza, e il sito lo rifiuta finché
+	non si clicca di nuovo qui."""
 	frappe.has_permission("OpenBanking Settings", "write", doc=company, throw=True)
 	settings = frappe.get_doc("OpenBanking Settings", company)
 	rows = [row for row in settings.webhooks if row.configured and row.webhook_uuid]
 	if not rows:
 		frappe.throw(_("Nessun avviso configurato su A-Cube: prima «Configura Tutti i Webhook»"))
 
-	token = api_user_auth_header(WEBHOOK_USER, WEBHOOK_ROLE, "Avvisi A-Cube")
-	for row in rows:
-		row.authentication_type = "header"
-		row.authentication_key = "Authorization"
-		row.authentication_token = token
-	settings.save()
+	access = {
+		"authenticationType": "header",
+		"authenticationKey": "Authorization",
+		"authenticationToken": new_alert_auth_header(WEBHOOK_MAILBOX, settings.name, WEBHOOK_ROLE, "Avvisi A-Cube"),
+	}
 	# Utente e segreto devono restare anche se una chiamata ad A-Cube fallisce a metà: un avviso già sostituito
-	# arriverebbe con un segreto che il sito non conosce
+	# arriverebbe con un segreto che il sito non conosce. Gli avvisi non ancora sostituiti restano rifiutati
+	# finché non si clicca di nuovo.
 	frappe.db.commit()
 
 	client = ACubeAPIClient(company)
@@ -50,7 +46,7 @@ def protect_webhooks(company: str):
 		answer = client.put(
 			f"webhooks/{row.webhook_uuid}",
 			f"Protect Webhook {row.event}",
-			payload=_webhook_payload(settings, row),
+			payload=_webhook_payload(settings, row) | access,
 			expected_status_codes=[200],
 			debug=False,  # il corpo porta il segreto: non va nei registri
 		)
@@ -106,7 +102,7 @@ def configure_all_webhooks(company: str):
 				f"Create Webhook {event}",
 				payload=_webhook_payload(settings, webhook_row),
 				expected_status_codes=[201],
-				debug=False,  # il corpo può portare il segreto: non va nei registri
+				debug=False,
 			)
 
 			webhook_uuid = response_data.get("uuid")

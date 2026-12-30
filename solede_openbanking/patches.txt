@@ -10,3 +10,4 @@ solede_openbanking.patches.revolut_da_riconciliazione
 solede_openbanking.patches.versioni_registri_acube
 solede_openbanking.patches.versioni_acube_recuperate
 solede_openbanking.patches.token_acube_in_password
+solede_openbanking.patches.via_copia_intestazione_avvisi

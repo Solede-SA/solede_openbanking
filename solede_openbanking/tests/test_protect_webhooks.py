@@ -1,7 +1,7 @@
 """«Proteggi gli avvisi» (webhook_management.protect_webhooks): A-Cube riceve, per ogni avviso configurato,
-l'intestazione Authorization dell'utente degli avvisi, che ha solo il suo ruolo senza Desk. Il segreto non torna
-mai a chi clicca e non cambia a ogni clic. L'avviso non accetta chiamate senza utente né da utenti senza quel ruolo, e
-registra con quale utente è arrivato. A-Cube è simulato."""
+l'intestazione Authorization dell'utente degli avvisi dell'azienda, che ha solo il suo ruolo senza Desk. Il segreto
+non torna mai a chi clicca, da noi non resta e a ogni clic è nuovo per tutti gli avvisi. L'avviso non accetta chiamate
+senza utente né da utenti senza quel ruolo, e registra con quale utente è arrivato. A-Cube è simulato."""
 
 from unittest.mock import patch
 
@@ -9,13 +9,15 @@ import frappe
 import requests
 from frappe.core.doctype.user.test_user import test_user
 from frappe.tests import IntegrationTestCase
-from frappe.utils.password import get_decrypted_password
+from frappe.utils.password import check_api_secret
+from solede_common.guest_api import alert_user
 
 from solede_openbanking.api import webhook_management, webhooks
-from solede_openbanking.api.webhook_management import WEBHOOK_ROLE, WEBHOOK_USER, protect_webhooks
+from solede_openbanking.api.webhook_management import WEBHOOK_MAILBOX, WEBHOOK_ROLE, protect_webhooks
 from solede_openbanking.tests.fixtures import COMPANY, acube, conto_revolut
 
 EVENTS = ("connect", "reconnect", "payment")
+WEBHOOK_USER = alert_user(WEBHOOK_MAILBOX, COMPANY)
 
 
 class TestProtectWebhooks(IntegrationTestCase):
@@ -31,13 +33,14 @@ class TestProtectWebhooks(IntegrationTestCase):
 		settings.append("webhooks", {"event": "connect", "configured": 0})
 		settings.save(ignore_permissions=True)
 
-	def _header(self):
-		user = frappe.get_doc("User", WEBHOOK_USER)
-		return f"token {user.api_key}:{get_decrypted_password('User', WEBHOOK_USER, 'api_secret')}"
+	def _sent_headers(self):
+		"""Le intestazioni mandate ad A-Cube nell'ultimo clic, una per avviso: devono aprire come l'utente degli avvisi."""
+		return [call.kwargs["payload"]["authenticationToken"] for call in self.put.call_args_list[-len(EVENTS) :]]
 
 	def test_ogni_avviso_configurato_riceve_l_intestazione_dell_utente_degli_avvisi(self):
 		result = protect_webhooks(COMPANY)
 		self.assertEqual([call.args[0] for call in self.put.call_args_list], [f"webhooks/uuid-{e}" for e in EVENTS])
+		(header,) = set(self._sent_headers())
 		for call, event in zip(self.put.call_args_list, EVENTS, strict=True):
 			self.assertEqual(
 				call.kwargs["payload"],
@@ -46,9 +49,12 @@ class TestProtectWebhooks(IntegrationTestCase):
 					"targetUrl": "https://erp.example.com",
 					"authenticationType": "header",
 					"authenticationKey": "Authorization",
-					"authenticationToken": self._header(),
+					"authenticationToken": header,
 				},
 			)
+		api_key, api_secret = header.removeprefix("token ").split(":")
+		self.assertEqual(api_key, frappe.db.get_value("User", WEBHOOK_USER, "api_key"))
+		self.assertTrue(check_api_secret(WEBHOOK_USER, api_secret))
 		self.assertNotIn("token ", frappe.as_json(result))
 		self.assertEqual(result["webhooks"][0], {"event": "connect", "authenticationType": "header", "authenticationKey": "Authorization"})
 
@@ -58,12 +64,14 @@ class TestProtectWebhooks(IntegrationTestCase):
 		self.assertEqual([row.role for row in user.roles], [WEBHOOK_ROLE])
 		self.assertEqual(user.user_type, "Website User")
 
-	def test_un_secondo_clic_rimanda_la_stessa_intestazione(self):
+	def test_un_secondo_clic_manda_a_tutti_gli_avvisi_un_intestazione_nuova(self):
 		protect_webhooks(COMPANY)
-		first = self._header()
+		(first,) = set(self._sent_headers())
 		protect_webhooks(COMPANY)
-		self.assertEqual(self._header(), first)
-		self.assertEqual(self.put.call_args.kwargs["payload"]["authenticationToken"], first)
+		(second,) = set(self._sent_headers())
+		self.assertNotEqual(second, first)
+		self.assertFalse(check_api_secret(WEBHOOK_USER, first.split(":")[1]))
+		self.assertTrue(check_api_secret(WEBHOOK_USER, second.split(":")[1]))
 
 	def test_senza_avvisi_configurati_non_parte(self):
 		frappe.db.set_value("OpenBanking Webhook", {"parent": COMPANY}, "configured", 0)
